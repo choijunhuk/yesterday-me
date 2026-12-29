@@ -70,3 +70,11 @@ export function solve(level, people, limit = 30, cap = 3e6) {
   }
   return null;
 }
+/** 어제들을 그대로 두고, 오늘 걸을 수 있는 걸음 안에 집에 갈 수 있는가 */
+export function canArrive(level, days, len) {
+  let edge = [morning(level, days.length + 1)]; const me = days.length;
+  for (let t = 0; t < len && edge.length; t++) {
+    const next = new Map(); for (const s of edge) for (const k of Object.keys(DIRS)) { const q = step(level, s, [...days.map((d) => d[t] ?? "W"), k]); if (q.at[me] === level.goal) return true; next.set(q.at.join() + "/" + q.broken + "/" + q.flip, q); } edge = [...next.values()];
+  }
+  return false;
+}

@@ -1,5 +1,7 @@
 import { kit, makeSave, calm, touch } from "./kit.js";
-import { DIRS, parse, replay, isOpen, turnRows, turnKeys } from "./rules.js";
+import { DIRS, parse, replay, isOpen, turnRows, turnKeys, canArrive } from "./rules.js";
+import { enqueue, dayFull, turnQueue } from "./queue.js";
+import { describe, announce } from "./describe.js";
 import { LEVELS, CHAPTERS, OLD } from "./levels.js";
 import { THREE, load as glb, rim, makeStage, sparks } from "./stage3d.js";
 import { makeWorld, TINT } from "./world.js";
@@ -8,7 +10,7 @@ import { clone as cloneSkin } from "three/addons/utils/SkeletonUtils.js";
 
 const GHOST = [0x4fb4ff, 0xff74c8], NOTE = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.26, 739.99, 880, 987.77]; // 라장조 오음계
 const TIPS = {
-  one: touch ? "가고 싶은 쪽으로 밀면 한 걸음 갑니다. 집으로 가세요." : "화살표 키로 한 걸음씩 갑니다. 집으로 가세요.", three: "어제의 나는 어제 누른 방향을 그대로 되풀이합니다. 어제 문에 막혔던 걸음도, 오늘 문이 열려 있으면 지나갑니다.", c: "금 간 바닥은 밟았다가 떠나면 무너집니다.", d: "붉은 문은 거꾸로입니다. 붉은 발판을 밟고 있으면 닫힙니다.",
+  one: touch ? "가고 싶은 쪽으로 밀면 한 걸음 갑니다. 집으로 가세요." : "화살표 키로 한 걸음씩 갑니다. 집으로 가세요.", three: "어제의 나는 어제 누른 방향을 그대로 되풀이합니다. 어제 문에 막혔던 걸음도, 오늘 문이 열려 있으면 지나갑니다.", c: "금 간 바닥은 밟았다가 모두 떠나면 무너집니다.", d: "붉은 문은 거꾸로입니다. 붉은 발판을 밟고 있으면 닫힙니다.",
   s1: "마름모 발판은 스위치입니다. 한 번 밟으면 떠나도 문이 열려 있습니다.", s3: "열려 있던 문도 스위치를 밟으면 닫힙니다. 다시 밟으면 열립니다.", s2: "화살표 바닥에는 화살표 방향으로만 들어설 수 있습니다.", j: "오늘부터는 어제를 두 번 만들 수 있습니다.",
 };
 // 느린 칼림바. 낮에는 밝은 화음, 여덟 박마다 바탕 화음이 바뀐다
@@ -33,9 +35,10 @@ export async function start(root) {
     door: (open) => { sound.noise({ long: open ? .5 : .28, vol: .1, low: open ? 700 : 200, high: open ? 1800 : 2400, sweep: open ? 3 : .25, attack: open ? .12 : .01, echo: .7 }); sound.tone(open ? 440 : 330, { long: .5, vol: .05, slide: open ? 2 : .5, type: "triangle", echo: 1 }); }, crumble: () => { sound.noise({ long: .7, vol: .25, low: 60, high: 900, sweep: .3, echo: .4 }); sound.tone(70, { long: .4, vol: .25, slide: .5 }); },
     dawn: () => { sound.noise({ long: 1.1, vol: .07, low: 300, high: 900, sweep: 4, attack: .5, echo: 1 }); [293.66, 440, 587.33, 739.99].forEach((f, i) => sound.tone(f, { at: .32 + i * .09, long: 1.6, vol: .06, echo: 1 })); }, undo: () => sound.tone(370, { long: .16, vol: .05, slide: .7 }), win: () => [293.66, 369.99, 440, 587.33, 739.99, 880, 1174.7].forEach((f, i) => { sound.tone(f, { at: .1 + i * .11, long: 2.2, vol: .08, echo: 1 }); sound.tone(f / 2, { at: .1 + i * .11, long: 1.6, vol: .04, type: "triangle", echo: 1 }); }), pick: () => sound.tone(587.33, { long: .5, vol: .07, echo: 1 }),
   };
-  let L, rows, turned = false, no = 0, days = [], today = "", s, busy = 0, over = false, demo = false, titled = true, queued = null, timers = [];
+  let L, rows, turned = false, no = 0, days = [], today = "", s, busy = 0, over = false, demo = false, titled = true, queue = [], rest = 0, timers = []; // rest: 걸음을 다 쓴 뒤 해가 질 때까지 남은 시간
   const later = (ms, fn) => { const id = setTimeout(() => { timers = timers.filter((x) => x !== id); fn(); }, ms); timers.push(id); return id; }, calmDown = () => { timers.forEach(clearTimeout); timers = []; }; k.onStop(calmDown); // 판이 바뀌면 예약해 둔 일도 모두 없앤다
-  const S = makeStage(k.board, { low }), { scene, camera } = S; k.onStop(() => S.dispose()); S.r.toneMappingExposure = 1.02; S.bloom.strength = .26; S.bloom.threshold = 1; camera.far = 260; S.r.domElement.setAttribute("aria-label", "섬. 화살표 키로 걷고, 스페이스로 기다리고, 엔터로 하루를 끝냅니다"); S.r.domElement.setAttribute("role", "application");
+  const S = makeStage(k.board, { low }), { scene, camera } = S; k.onStop(() => { W.dispose(); S.dispose(); }); S.r.toneMappingExposure = 1.02; S.bloom.strength = .26; S.bloom.threshold = 1; camera.far = 260; S.r.domElement.setAttribute("aria-label", "섬. 화살표 키로 걷고, 스페이스로 기다리고, 엔터로 하루를 끝냅니다"); S.r.domElement.setAttribute("role", "application"); S.r.domElement.setAttribute("aria-describedby", "map");
+  root.insertAdjacentHTML("beforeend", `<p class="sr" id="map"></p><p class="sr" aria-live="polite"></p>`); const mapText = k.q("#map"), live = k.q("[aria-live]");
   const [garden, stones, body, moves] = await Promise.all(["garden", "stones", "traveler", "moves"].map(glb)), clips = Object.fromEntries(moves.animations.map((c) => [c.name, c])), glow = sparks(scene, 1100), W = makeWorld(scene, garden, stones, low, glow);
 
   // ---------- 나와 어제의 나 ----------
@@ -71,14 +74,14 @@ export async function start(root) {
       const far = u.from.distanceTo(u.to) > .5; if (how === "step" && far) { anim(g, "Walking_A", { speed: 2.3, fade: .06 }); u.rest = clock + .24; u.face = Math.atan2(u.to.x - u.from.x, u.to.z - u.from.z); if (me) dust(u.from.x, u.from.z); } else if (how !== "step") anim(g, "Idle");
       const [dx, dz] = DIRS[(me ? null : days[n][t]) ?? "W"]; u.look = dx || dz ? Math.atan2(dx, dz) : undefined; u.arrow.visible = u.look !== undefined; if (u.look !== undefined) u.arrow.rotation.y = 0;
     });
-    for (const p of W.parts.plates) { const d = s.at.includes(p.i); if (how === "step" && d && !p.down) { p.hit = 1; fx.plate(p.c); W.link(p.c); } p.down = d; }
-    let rung = false; for (const g of W.parts.gates) { const open = isOpen(L, s, g.i); if (how === "step" && open !== g.open) { if (!rung) fx.door(open); rung = true; swirl(g.x, g.z, g.col, 16); g.hit = 1; } g.open = open; }
-    for (const c of W.parts.cracks) { const b = !!(s.broken >> L.cracks.indexOf(c.i) & 1); if (b && !c.broken && how === "step") { fx.crumble(); for (let i = 0; i < 26; i++) glow.add({ x: c.x + (Math.random() - .5) * .8, y: 0, z: c.z + (Math.random() - .5) * .8, vx: Math.random() - .5, vy: .8 + Math.random(), vz: Math.random() - .5, r: .7, gr: .55, b: .4, life: .8, size: .14, g: 2.5 }); } c.broken = b; c.worn = s.at.includes(c.i); }
-    timeline(t); undoB.disabled = demo || over || (!today && !days.length); endB.hidden = last(); endB.disabled = demo || over || !today; endB.classList.toggle("ready", !last() && s.at[days.length] !== L.start && W.parts.plates.some((p) => p.i === s.at[days.length]));
+    for (const p of W.parts.plates) { const d = s.at.includes(p.i); if (how === "step" && d && !p.down) { p.hit = 1; if (!over) fx.plate(p.c); W.link(p.c); } p.down = d; }
+    let rung = false; for (const g of W.parts.gates) { const open = isOpen(L, s, g.i); if (how === "step" && open !== g.open) { if (!rung && !over) fx.door(open); rung = true; swirl(g.x, g.z, g.col, 16); g.hit = 1; } g.open = open; if (how === "now") g.up = open ? 0 : 1.12; }
+    for (const c of W.parts.cracks) { const b = !!(s.broken >> L.cracks.indexOf(c.i) & 1); if (b && !c.broken && how === "step") { if (!over) fx.crumble(); for (let i = 0; i < 26; i++) glow.add({ x: c.x + (Math.random() - .5) * .8, y: 0, z: c.z + (Math.random() - .5) * .8, vx: Math.random() - .5, vy: .8 + Math.random(), vz: Math.random() - .5, r: .7, gr: .55, b: .4, life: .8, size: .14, g: 2.5 }); } c.broken = b; if (how !== "step") c.fall = b ? 1 : 0; c.worn = s.at.includes(c.i); }
+    timeline(t); if (!over) mapText.textContent = describe(L, s, days, level().len - today.length); undoB.disabled = demo || over || (!today && !days.length); endB.hidden = last(); endB.disabled = demo || over || !today; endB.classList.toggle("ready", !last() && s.at[days.length] !== L.start && W.parts.plates.some((p) => p.i === s.at[days.length]));
   }
   const say = () => {
     const y = days.length, left = level().people - 1 - y; if (demo) return k.tip(`첫날의 답입니다.${touch ? "" : " Esc를 누르면 멈춥니다."}`);
-    k.tip(!y && TIPS[level().id] ? TIPS[level().id] : level().id === "one" && y ? "어제의 내가 발판을 밟아 줍니다. 이제 집으로 가세요." : left ? `앞으로 ${left}번 더 어제를 만들 수 있습니다.` : y > 1 ? "오늘이 마지막 날입니다." : no < 3 ? "오늘이 마지막 날입니다. 어제의 내가 도와줍니다." : "");
+    k.tip(!y && TIPS[level().id] ? TIPS[level().id] : level().id === "one" && y ? (canArrive(L, days, level().len) ? "어제의 내가 발판을 밟아 줍니다. 이제 집으로 가세요." : "이대로는 문이 제때 열리지 않습니다. 무르기로 돌아가서, 발판 위에서 하루를 끝내 보세요.") : left ? `앞으로 ${left}번 더 어제를 만들 수 있습니다.` : y > 1 ? "오늘이 마지막 날입니다." : no < 3 ? "오늘이 마지막 날입니다. 어제의 내가 도와줍니다." : "");
   };
 
   // ---------- 진행 ----------
@@ -86,20 +89,28 @@ export async function start(root) {
   function build() { const v = level().rows; rows = turned ? turnRows(v) : v; L = parse(rows); for (const g of folk) { g.userData.mix.stopAllAction(); g.userData.mix.uncacheRoot(g.userData.mix.getRoot()); g.traverse((o) => o.skeleton?.dispose()); } folk = []; W.build(L, no + 1); folk = Array.from({ length: level().people }, (_, n) => person(n)); }
   const wantTurn = () => { const w = level().rows[0].length, h = level().rows.length; return w !== h && upright() === w > h; }; // 세로로 긴 화면에는 세로로 긴 판
   function load(n) {
-    if (!LEVELS[n]) return; calmDown(); demo = over = false; queued = null; busy = 0; night = 0; no = n; days = []; today = ""; turned = wantTurn(); build(); hour = 0; swoop = calm ? 0 : 1; near = 0; resize(); title1.textContent = chapter(n); show("now"); say(); save.set({ last: level().id });
+    if (!LEVELS[n]) return; calmDown(); glow.clear(); demo = over = false; queue = []; rest = busy = 0; night = 0; no = n; days = []; today = ""; turned = wantTurn(); build(); hour = 0; swoop = calm ? 0 : 1; near = 0; title1.textContent = chapter(n); show("now"); say(); live.textContent = ""; resize(); save.set({ last: level().id });
   }
-  function go(key, auto = false) {
-    if (titled || over || k.paused || !L || (demo && !auto)) return; if (busy > performance.now()) { queued = key; return; } if (today.length >= level().len) return void stuck();
+  /** 사람이 누른 방향. 앞 걸음이 끝나지 않았으면 차례를 기다린다 */
+  function go(key, auto = false, repeat = false) {
+    if (titled || over || k.paused || !L || (demo && !auto)) return; if (!auto && (queue.length || busy > performance.now())) { queue = enqueue(queue, key, repeat); return; } act(key);
+  }
+  function act(key) {
+    if (over || !L) return; if (today.length >= level().len) { queue = dayFull(queue); return void (last() && stuck()); }
     const before = s; today += key; show("step"); const me = days.length, g = folk[me], [dx, dz] = DIRS[key]; if (dx || dz) g.userData.face = Math.atan2(dx, dz);
     const moved = before.at[me] !== s.at[me]; if (!moved && key !== "W") { g.userData.bump = 1; anim(g, "Interact", { once: true, speed: 2.4 }); g.userData.rest = clock + .4; fx.bump(); const [x, y] = [before.at[me] % L.w + dx, Math.floor(before.at[me] / L.w) + dz], gate = W.parts.gates.find((q) => q.i === y * L.w + x && x >= 0 && x < L.w); if (gate) { gate.hit = 1; if (level().id === "one" && !days.length) k.tip("발판에서 내려오면 문이 닫힙니다. 발판 위에서 하루를 끝내 보세요."); } } else key === "W" ? fx.wait() : fx.step(today.length);
-    busy = performance.now() + 105; if (s.at[me] === L.goal) return win(); if (today.length === level().len) last() ? stuck() : later(460, sleep);
+    busy = performance.now() + 105; live.textContent = announce(L, before, s, key, level().len - today.length); if (s.at[me] === L.goal) return win();
+    const early = days.findIndex((_, n) => s.at[n] === L.goal && before.at[n] !== L.goal); if (early >= 0) k.tip(`${days.length > 1 ? `어제의 나 ${early + 1}이 ` : "어제의 내가 "}먼저 집에 왔습니다. 오늘의 내가 집에 와야 끝납니다.`);
+    if (today.length === level().len) { queue = dayFull(queue); if (last()) stuck(); else if (!demo) rest = .46; }
   }
   const stuck = () => k.tip("해가 졌습니다. 무르기로 되돌아가거나, 어제를 고쳐 보세요.");
-  function sleep(auto = false) { // 오늘을 어제로 넘긴다
-    if (over || last() || !today || (demo && auto !== true)) return; calmDown(); days.push(today); today = ""; queued = null; busy = performance.now() + 560; night = 1; fx.dawn(); show("dawn"); say();
+  /** 사람이 누른 하루 끝내기. 먼저 누른 걸음을 다 걷고 나서 끝낸다 */
+  function sleep() { if (demo || k.paused) return; if (queue.length) queue = enqueue(queue, "E"); else nightfall(); }
+  function nightfall() { // 오늘을 어제로 넘긴다
+    if (over || last() || !today) return; calmDown(); rest = 0; days.push(today); today = ""; busy = performance.now() + 560; night = 1; fx.dawn(); show("dawn"); say(); live.textContent = `${days.length + 1}일째 아침. ${last() ? "마지막 날입니다." : ""}`;
   }
   function undo() {
-    if (over || k.paused || demo || (!today && !days.length)) return; calmDown(); queued = null; if (today) { today = today.slice(0, -1); show("back"); } else { today = days.pop(); show("dawn"); } say(); fx.undo();
+    if (over || k.paused || demo) return; if (queue.length) { queue = queue.slice(0, -1); return; } if (!today && !days.length) return; calmDown(); rest = 0; if (today) { today = today.slice(0, -1); show("back"); } else { today = days.pop(); show("dawn"); } say(); live.textContent = `무름. 남은 걸음 ${level().len - today.length}.`; fx.undo();
   }
   function win() {
     over = true; const done = no, steps = today.length, best = steps <= level().answer.at(-1).length, was = Object.keys(save.get().done).length; save.set({ done: { ...save.get().done, [level().id]: Math.max(save.get().done[level().id] ?? 0, best ? 2 : 1) } }); undoB.disabled = endB.disabled = true; k.tip(""); fx.win(); const { home } = W.parts;
@@ -110,39 +121,43 @@ export async function start(root) {
   }
   /** 다 푼 뒤에는 모두의 하루를 뒤에서 되풀이해 보여 준다 */
   function again() { let t = 0; const tick = () => { if (!over || !k.q(".over.won") || k.q(".over").hidden) return; if (t > today.length) { t = 0; show("dawn", 0); later(900, tick); return; } show(t ? "step" : "dawn", t); if (t++) later(300, tick); else later(700, tick); }; later(1400, tick); }
-  function hint() { load(no); demo = true; const keys = [...(turned ? turnKeys(level().answer[0]) : level().answer[0])]; show("now"); say(); const next = () => { if (k.paused) return void later(300, next); if (keys.length) { busy = 0; go(keys.shift(), true); later(360, next); } else { demo = true; busy = 0; const d = today; sleep(true); demo = false; if (d) { show("now"); say(); } } }; later(600, next); }
+  function hint() { load(no); demo = true; const keys = [...(turned ? turnKeys(level().answer[0]) : level().answer[0])]; show("now"); say(); const next = () => { if (k.paused) return void later(300, next); if (keys.length) { busy = 0; go(keys.shift(), true); later(360, next); } else { demo = true; busy = 0; const d = today; nightfall(); demo = false; reorient(); if (d) { show("now"); say(); } } }; later(600, next); }
 
   // ---------- 판 고르기, 메뉴 ----------
   function list(done) {
     const d = save.get().done, count = Object.keys(d).length; let n = 0;
-    k.panel(`<div class="maps"><h2>판 고르기</h2><p>${count ? `${LEVELS.length}판 가운데 ${count}판을 풀었습니다.` : "아무 판이나 골라도 됩니다."}</p>${CHAPTERS.map((c) => `<section><h3>${c.name}</h3><div>${c.levels.map((v, i) => { const id = n++, r = d[v.id] ?? 0; return `<button type="button" data-go="${id}" class="map${r ? " done" : ""}${id === no ? " here" : ""}"${id === no ? " data-first" : ""} aria-label="${c.name} ${i + 1}${r === 2 ? ", 가장 짧은 길로 풀었음" : r ? ", 풀었음" : ""}">${mini(v.rows)}<b>${i + 1}</b>${r ? `<i class="${r === 2 ? "sunny" : "ok"}"></i>` : ""}</button>`; }).join("")}</div></section>`).join("")}<div class="row"><button type="button" class="ghost" data-go="back">${titled ? "닫기" : "계속하기"}</button></div></div>`, (v) => { if (v === "back") { if (done) { done(); return true; } if (over) load(no); return; } hideTitle(); load(+v); }, { esc: "back", kind: "plain" });
+    k.panel(`<div class="maps"><h2>판 고르기</h2><p>${count ? `${LEVELS.length}판 가운데 ${count}판을 풀었습니다.` : "아무 판이나 골라도 됩니다."}</p>${CHAPTERS.map((c) => `<section><h3>${c.name}</h3><div>${c.levels.map((v, i) => { const id = n++, r = d[v.id] ?? 0; return `<button type="button" data-go="${id}" class="map${r ? " done" : ""}${id === no ? " here" : ""}"${id === no ? " data-first" : ""} aria-label="${c.name} ${i + 1}${r === 2 ? ", 가장 짧은 길로 풀었음" : r ? ", 풀었음" : ""}">${mini(v.rows)}<b>${i + 1}</b>${r ? `<i class="${r === 2 ? "sunny" : "ok"}"></i>` : ""}</button>`; }).join("")}</div></section>`).join("")}<div class="row"><button type="button" class="ghost" data-go="back">${titled ? "닫기" : over ? "다시 하기" : "계속하기"}</button></div></div>`, (v) => { if (v === "back") { if (done) { done(); return true; } if (over) load(no); return; } hideTitle(); load(+v); }, { esc: "back", kind: "plain" });
   }
-  function menu() { k.panel(`<div class="menu"><h2>잠시 멈춤</h2>${k.volume}<button type="button" class="btn" data-go="back">계속하기</button><button type="button" class="ghost" data-go="again">이 판 처음부터</button><button type="button" class="ghost" data-go="list">판 고르기</button><button type="button" class="ghost" data-go="hint">첫날의 답 보기</button><button type="button" class="ghost" data-go="rules">규칙과 조작</button><button type="button" class="ghost" data-go="title">처음 화면</button><a href="https://github.com/choijunhuk/yesterday-me">코드 보기</a></div>`, (v) => { if (v === "again") load(no); else if (v === "hint") hint(); else if (v === "title") { load(no); title(); } else if (v === "list") { list(menu); return true; } else if (v === "rules") { rules(); return true; } }, { esc: "back", kind: "plain" }); }
-  function rules() { k.panel(`<div class="rules"><h2>규칙과 조작</h2><ul><li>하루에 걸을 수 있는 걸음이 정해져 있습니다. 하루가 끝나면 다시 같은 아침입니다.</li><li>어제의 나는 어제 누른 방향을 그대로 되풀이합니다. 위쪽 줄에서 언제 어디로 가는지 볼 수 있습니다.</li><li>문은 무늬가 같은 발판과 이어져 있습니다. 발판을 밟고 있는 동안만 열리고, 붉은 문은 거꾸로 닫힙니다.</li><li>마름모 발판은 스위치입니다. 비어 있던 스위치를 밟을 때마다 이어진 문이 뒤바뀝니다.</li></ul><p>${touch ? "밀면 걷고, 나를 누르면 제자리에서 기다립니다." : "화살표 키나 WASD로 걷고, 스페이스로 기다립니다. Enter 하루 끝내기, Z 무르기, R 처음부터, M 소리"}</p><div class="row"><button type="button" class="btn" data-go="ok">닫기</button></div></div>`, () => { menu(); return true; }, { esc: "ok", kind: "plain" }); }
+  function menu() { k.panel(`<div class="menu"><h2>잠시 멈춤</h2>${k.volume()}<button type="button" class="btn" data-go="back">계속하기</button><button type="button" class="ghost" data-go="again">이 판 처음부터</button><button type="button" class="ghost" data-go="list">판 고르기</button><button type="button" class="ghost" data-go="hint">첫날의 답 보기</button><button type="button" class="ghost" data-go="rules">규칙과 조작</button><button type="button" class="ghost" data-go="title">처음 화면</button><a href="https://github.com/choijunhuk/yesterday-me">코드 보기</a></div>`, (v) => { if (v === "again") load(no); else if (v === "hint") hint(); else if (v === "title") { load(no); title(); } else if (v === "list") { list(menu); return true; } else if (v === "rules") { rules(); return true; } }, { esc: "back", kind: "plain" }); }
+  function rules() { k.panel(`<div class="rules"><h2>규칙과 조작</h2><ul><li>하루에 걸을 수 있는 걸음이 정해져 있습니다. 하루가 끝나면 다시 같은 아침입니다. 오늘의 내가 집에 들어가야 끝납니다.</li><li>어제의 나는 어제 누른 방향을 그대로 되풀이합니다. 위쪽 줄에서 언제 어디로 가는지 볼 수 있습니다.</li><li>문은 무늬가 같은 발판과 이어져 있습니다. 발판을 밟고 있는 동안만 열리고, 붉은 문은 거꾸로 닫힙니다.</li><li>마름모 발판은 스위치입니다. 비어 있던 스위치를 밟을 때마다 이어진 문이 뒤바뀝니다.</li><li>금 간 바닥은 밟았다가 모두 떠나면 무너집니다. 화살표 바닥에는 그 방향으로만 들어설 수 있습니다.</li></ul><p>${touch ? "밀면 걷고, 나를 누르면 제자리에서 기다립니다." : "화살표 키나 WASD로 걷고, 스페이스로 기다립니다. Enter 하루 끝내기, Z 무르기, R 처음부터, M 소리"}</p><div class="row"><button type="button" class="btn" data-go="ok">닫기</button></div></div>`, () => { menu(); return true; }, { esc: "ok", kind: "plain" }); }
 
-  const undoB = k.button("무르기", undo, "quiet"), endB = k.button("하루 끝내기", () => sleep(), "main"), focus = () => el.focus({ preventScroll: true }); for (const b of [undoB, endB]) b.addEventListener("click", (e) => { if (e.detail) focus(); });
-  { let hold = 0; const off = () => clearInterval(hold); undoB.addEventListener("pointerdown", () => { off(); hold = setInterval(() => (undoB.disabled ? off() : undo()), 260); }); for (const n of ["pointerup", "pointerleave", "pointercancel"]) undoB.addEventListener(n, off); k.onStop(off); } // 누르고 있으면 계속 무른다
+  let held = false; const undoB = k.button("무르기", (e) => { if (held && e.detail) held = false; else undo(); }, "quiet"), endB = k.button("하루 끝내기", () => sleep(), "main"), focus = () => el.focus({ preventScroll: true }); for (const b of [undoB, endB]) b.addEventListener("click", (e) => { if (e.detail) focus(); });
+  { let hold = 0; const off = () => clearInterval(hold); undoB.addEventListener("pointerdown", (e) => { off(); held = false; if (e.button) return; hold = setInterval(() => { if (undoB.disabled) return off(); held = true; undo(); }, 260); }); k.listen(window, "blur", off); for (const n of ["pointerup", "pointerleave", "pointercancel"]) undoB.addEventListener(n, off); k.onStop(off); } // 누르고 있으면 계속 무른다
   const KEY = { ArrowRight: "R", KeyD: "R", ArrowLeft: "L", KeyA: "L", ArrowDown: "D", KeyS: "D", ArrowUp: "U", KeyW: "U", Space: "W" };
   k.listen(window, "keydown", (e) => {
     root.classList.toggle("tabbing", e.code === "Tab");
     if (titled || k.paused || e.ctrlKey || e.metaKey || e.altKey) return; const onButton = /^(BUTTON|A)$/.test(e.target.tagName);
-    if (KEY[e.code] && !(onButton && e.code === "Space")) { e.preventDefault(); go(KEY[e.code]); } else if (e.code === "KeyZ" || e.code === "Backspace") { e.preventDefault(); undo(); }
-    else if (e.code === "Enter" && !onButton && !e.repeat) sleep(); else if (e.code === "KeyR" && !e.repeat) load(no); else if (e.code === "Escape") demo ? load(no) : over ? 0 : menu();
+    if (KEY[e.code] && !(onButton && e.code === "Space")) { e.preventDefault(); go(KEY[e.code], false, e.repeat); } else if (e.code === "KeyZ" || e.code === "Backspace") { e.preventDefault(); undo(); }
+    else if (e.code === "Enter" && !onButton && !e.repeat) sleep(); else if (e.code === "KeyR" && !e.repeat) load(no); else if (e.code === "Escape" && !e.repeat) demo ? load(no) : over ? 0 : menu();
   });
   // 폰: 밀거나, 가려는 쪽을 누른다. 나를 누르면 기다린다
   let down = null; const el = S.r.domElement, spot = new THREE.Vector3();
-  k.listen(el, "pointerdown", (e) => { down = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); }); k.listen(el, "pointercancel", () => { down = null; });
+  k.listen(el, "pointerdown", (e) => { if (down || e.button) return; down = { id: e.pointerId, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); }); k.listen(el, "pointercancel", (e) => { if (down?.id === e.pointerId) down = null; }); // 먼저 닿은 손가락 하나만 본다
+  /** 지금 내가 서 있는 자리의 화면 좌표. 높이 up은 발에서 머리까지 */
+  const onScreen = (up, dx = 0) => { const b = el.getBoundingClientRect(); spot.copy(folk[days.length].position); spot.x += dx; spot.y = up; spot.project(camera); return [b.left + (spot.x + 1) / 2 * b.width, b.top + (1 - spot.y) / 2 * b.height]; };
   k.listen(el, "pointerup", (e) => {
-    if (!down || !s || titled) return; let dx = e.clientX - down[0], dy = e.clientY - down[1]; down = null; focus();
-    if (Math.hypot(dx, dy) < 18) { const b = el.getBoundingClientRect(); spot.copy(folk[days.length].position).setY(.25).project(camera); dx = e.clientX - b.left - (spot.x + 1) / 2 * b.width; dy = e.clientY - b.top - (1 - spot.y) / 2 * b.height; if (Math.hypot(dx, dy) < 28) return go("W"); }
+    if (down?.id !== e.pointerId) return; let dx = e.clientX - down.x, dy = e.clientY - down.y; down = null; if (!s || titled) return; focus();
+    if (Math.hypot(dx, dy) < 18) { // 발에서 머리까지 몸 위를 누르면 기다리기
+      const feet = onScreen(.05), head = onScreen(.8), tile = Math.abs(onScreen(.05, 1)[0] - feet[0]); dx = e.clientX - feet[0]; dy = e.clientY - feet[1]; const below = Math.max(0, dy), above = Math.max(0, head[1] - e.clientY); if (Math.hypot(dx, below + above) < Math.max(16, tile * .27)) return go("W"); }
     go(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "R" : "L") : dy > 0 ? "D" : "U");
   });
 
   // ---------- 카메라 ----------
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), at = new THREE.Vector3(); let hour = 0, night = 0, swoop = 0, near = 0, close = 0;
-  const fit = (r) => { if (!L) return; const h = k.board.clientHeight, top = 78 / h, bottom = (k.q(".foot").offsetHeight + 4) / h, room = Math.max(.35, 1 - top - bottom), f = 2 * Math.tan(14 * Math.PI / 180), d = Math.max((L.w + (r < .9 ? 1.3 : 2)) / (f * r), (L.h * .8 + 2.1) / (f * room), 9.5), z = d * f * (bottom - top) * .5 / .79; camera.fov = 28; look.set(0, 0, z); eye.set(0, d * .79, d * .62 + z); };
+  const fit = (r) => { if (!L) return; const h = k.board.clientHeight, row = strip.firstElementChild?.offsetHeight ?? 20, top = (strip.offsetTop + level().people * (row + 4) + 22) / h, bottom = (k.q(".foot").offsetHeight + 4) / h, room = Math.max(.35, 1 - top - bottom), f = 2 * Math.tan(14 * Math.PI / 180), d = Math.max((L.w + (r < .9 ? 1.3 : 2)) / (f * r), (L.h * .8 + 2.1) / (f * room), 9.5), z = d * f * (bottom - top) * .5 / .79; camera.fov = 28; look.set(0, 0, z); eye.set(0, d * .79, d * .62 + z); };
   function resize() { S.size(fit); }
-  const ro = new ResizeObserver(() => requestAnimationFrame(() => { if (L && turned !== wantTurn() && !demo && !over) { turned = !turned; days = days.map(turnKeys); today = turnKeys(today); build(); show("now"); } resize(); if (!titled) S.comp.render(); })); ro.observe(k.board); k.onStop(() => ro.disconnect());
+  const reorient = () => { if (!L || demo || over || turned === wantTurn()) return; turned = !turned; days = days.map(turnKeys); today = turnKeys(today); queue = turnQueue(queue); build(); show("now"); resize(); };
+  let due = 0; const ro = new ResizeObserver(() => { cancelAnimationFrame(due); due = requestAnimationFrame(() => { reorient(); resize(); cv.width = innerWidth; cv.height = innerHeight; if (!titled) S.comp.render(); }); }); k.onStop(() => { ro.disconnect(); cancelAnimationFrame(due); });
 
   // ---------- 시작 화면 ----------
   const cover = document.createElement("div"); cover.className = "title"; cover.innerHTML = `<div class="key" style="background-image:url(${new URL("../art/title.webp", import.meta.url).href})"></div><canvas aria-hidden="true"></canvas><div class="copy"></div>`; root.insertBefore(cover, k.q(".over")); const cv = cover.querySelector("canvas"), g2 = cv.getContext("2d"), bits = Array.from({ length: 60 }, (_, i) => ({ x: Math.random(), y: Math.random(), z: .4 + Math.random(), p: i % 3 === 0 }));
@@ -151,13 +166,13 @@ export async function start(root) {
     titled = true; const d = save.get(), n = Object.keys(d.done).length, c = cover.querySelector(".copy"); root.classList.add("intro"); cover.classList.remove("off"); cover.inert = false; cv.width = innerWidth; cv.height = innerHeight;
     c.innerHTML = `<h2>어제의 나</h2><p>해가 지면 다시 같은 아침입니다.<br>어제의 내가 문을 열어 줍니다.</p><div class="row"><button type="button" class="btn" data-go="play">${n ? "이어하기" : "시작"}</button><button type="button" class="ghost" data-go="list">판 고르기</button></div>`; c.querySelector(".btn").focus({ preventScroll: true });
   }
-  const enter = () => { hideTitle(); focus(); }; cover.addEventListener("click", (e) => { const v = e.target.closest("[data-go]")?.dataset.go; if (!v) return; sound.start(); fx.pick(); v === "list" ? list() : enter(); }); k.q("[data-menu]").addEventListener("click", () => (titled || over ? 0 : menu()));
+  ro.observe(k.board); k.rest = () => (titled ? null : el); const enter = () => { hideTitle(); focus(); }; cover.addEventListener("click", (e) => { const v = e.target.closest("[data-go]")?.dataset.go; if (!v) return; sound.start(); fx.pick(); v === "list" ? list() : enter(); }); k.q("[data-menu]").addEventListener("click", () => (titled || over ? 0 : menu()));
   k.listen(root, "pointermove", (e) => { root.style.setProperty("--mx", (e.clientX / innerWidth - .5).toFixed(3)); root.style.setProperty("--my", (e.clientY / innerHeight - .5).toFixed(3)); });
   const petals = (dt, t) => { g2.clearRect(0, 0, cv.width, cv.height); for (const b of bits) { b.y += dt * (b.p ? .035 : -.02) * b.z; b.x += dt * (b.p ? .03 : .004) * b.z + Math.sin(t + b.z * 9) * .0002; if (b.y > 1.03) { b.y = -.03; b.x = Math.random() * 1.1 - .1; } if (b.y < -.04) { b.y = 1.03; b.x = Math.random(); } const x = b.x * cv.width, y = b.y * cv.height, q = b.z * cv.height / 260; g2.save(); g2.translate(x, y); if (b.p) { g2.rotate(t * b.z + b.z * 20); g2.fillStyle = `rgba(214,160,255,${.35 + b.z * .3})`; g2.beginPath(); g2.ellipse(0, 0, q * 1.7, q * (.4 + .5 * Math.abs(Math.sin(t * 1.4 * b.z))), 0, 0, 7); g2.fill(); } else { const r = g2.createRadialGradient(0, 0, 0, 0, 0, q * 2.4); r.addColorStop(0, `rgba(255,232,170,${.5 + .4 * Math.sin(t * 2 + b.z * 30)})`); r.addColorStop(1, "rgba(255,210,120,0)"); g2.fillStyle = r; g2.fillRect(-q * 3, -q * 3, q * 6, q * 6); } g2.restore(); } };
 
   const start0 = LEVELS.findIndex((v) => !save.get().done[v.id]), old = LEVELS.findIndex((v) => v.id === save.get().last); load(old >= 0 && !save.get().done[LEVELS[old].id] ? old : Math.max(0, start0)); let mote = 0;
   k.loop((dt, t) => {
-    if (titled) { if (!calm || t % .5 < .03) petals(calm ? 0 : dt, t); return; } S.watch(dt, fit); clock += dt; if (queued && busy <= performance.now()) { const q = queued; queued = null; go(q); }
+    if (titled) { if (!calm || t % .5 < .03) petals(calm ? 0 : dt, t); return; } S.watch(dt, fit); clock += dt; if (!k.paused) { if (rest > 0 && (rest -= dt) <= 0) nightfall(); if (queue.length && busy <= performance.now()) { const [q, ...others] = queue; queue = others; q === "E" ? nightfall() : act(q); } } // 메뉴를 연 동안에는 하루도 넘어가지 않는다
     hour += (today.length / level().len - hour) * Math.min(1, dt * 3.5); night = Math.max(0, night - dt * 1.7); const dark = calm ? 0 : Math.sin(Math.min(1, night) * Math.PI); W.tick(dt, t, hour, dark, over);
     folk.forEach((g) => {
       if (!g.visible) return; const u = g.userData; u.mix.update(dt); if (u.t < 1) { u.t = Math.min(1, u.t + dt / .2); const q = 1 - (1 - u.t) ** 2; g.position.lerpVectors(u.from, u.to, q); g.position.y = Math.sin(u.t * Math.PI) * .05; } if (u.rest && clock > u.rest && u.t >= 1) { u.rest = 0; anim(g, "Idle", { fade: .16 }); if (u.look !== undefined && !u.me) u.face = u.look; }
@@ -170,5 +185,5 @@ export async function start(root) {
     S.grade.t.value = t % 10; S.grade.dim.value = dark * .2; S.comp.render();
   });
   title();
-  return { stop: k.stop, enter, load, go, sleep, undo, hint, list, menu, title, turnKeys, get state() { return { no, days, today, s, L, over, demo, turned, titled, len: level().len, people: level().people, id: level().id, mem: S.r.info.memory }; } };
+  return { stop: k.stop, enter, load, go, sleep, undo, hint, list, menu, title, turnKeys, get state() { return { body: folk[days.length] && [onScreen(.05), onScreen(.8), onScreen(.05, 1)], gates: W.parts.gates.map((g) => [g.c, g.up]), queue, no, days, today, s, L, over, demo, turned, titled, len: level().len, people: level().people, id: level().id, mem: S.r.info.memory }; } };
 }

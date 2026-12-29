@@ -12,31 +12,31 @@ export function kit(root, id, name, sound) {
     <div class="corner"><button type="button" class="icon" data-sound></button><button type="button" class="icon" data-menu aria-label="메뉴">${MENU}</button></div>`;
   const q = (s) => root.querySelector(s), off = [], back = [".board", ".hud", ".foot", "[data-menu]"].map(q);
   let alive = true, raf = 0, last = 0, leave = null, home = null;
-  const lock = (on) => { root.classList.toggle("paused", on); back.forEach((e) => { e.inert = on; }); };
+  const lock = (on) => { root.classList.toggle("paused", on); for (const e of [...back, ...root.querySelectorAll(".title > *")]) e.inert = on; };
   const k = {
     root, q, board: q(".board"), hand: q(".stagehand"), mid: q(".mid"), lock,
     listen(t, type, fn, opt) { t.addEventListener(type, fn, opt); off.push(() => t.removeEventListener(type, fn, opt)); },
     onStop(fn) { off.push(fn); },
     tip(t) { if (q(".tip").textContent !== t) q(".tip").textContent = t; },
     button(label, fn, cls = "") { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.className = cls; q(".keys").append(b); b.addEventListener("click", fn); return b; },
-    /** 화면을 덮는 판. data-go 단추를 누르면 pick에 값이 온다. pick이 참을 돌려주면 판이 남는다. Esc는 esc 값을 누른 것과 같다 */
+    /** 화면을 덮는 판. data-go 단추를 누르면 pick에 값이 온다. pick이 참을 돌려주면 판이 남는다. Esc는 esc 값을 누른 것과 같다. wait이 지나야 눌린다 */
     panel(html, pick, { esc = null, kind = "", wait = 260 } = {}) {
       const o = q(".over"); if (o.hidden) home = document.activeElement; o.hidden = false; o.className = `over ${kind}`; o.innerHTML = `<div>${html}</div>`; o.scrollTop = 0; lock(true); o.setAttribute("aria-label", o.querySelector("h2")?.textContent ?? name);
-      const born = performance.now(), go = (v) => { if (!pick(v)) k.close(); }; leave = esc === null ? null : () => go(esc);
-      o.onclick = (e) => { const b = e.target.closest("[data-go]"); if (b && !b.disabled && performance.now() - born >= Math.min(wait, 350)) go(b.dataset.go); }; // 두 번 누른 것이 다음 판까지 넘기지 않게
+      const born = performance.now(), go = (v) => { if (!pick(v)) k.close(); }; const ready = () => performance.now() - born >= wait; leave = esc === null ? null : () => ready() && go(esc);
+      o.onclick = (e) => { const b = e.target.closest("[data-go]"); if (b && !b.disabled && ready()) go(b.dataset.go); }; // 두 번 누른 것이 다음 판까지 넘기지 않게
       setTimeout(() => alive && !o.hidden && !o.contains(document.activeElement) && (o.querySelector("[data-first]") ?? o.querySelector(".btn, button"))?.focus({ preventScroll: true }), wait); // 급히 누르던 키가 바로 넘기지 않게
       return o;
     },
-    close() { const o = q(".over"); if (o.hidden) return; o.hidden = true; o.onclick = null; leave = null; lock(false); if (home?.isConnected && !home.closest("[inert]")) home.focus({ preventScroll: true }); },
+    close() { const o = q(".over"); if (o.hidden) return; o.hidden = true; o.onclick = null; leave = null; lock(false); const to = k.rest?.() ?? home; if (to?.isConnected && !to.closest("[inert]")) to.focus({ preventScroll: true }); },
     get paused() { return !q(".over").hidden; },
     loop(fn) { const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min((t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); }; last = performance.now(); raf = requestAnimationFrame(go); },
     stop() { alive = false; cancelAnimationFrame(raf); off.forEach((f) => f()); sound.stop(); root.replaceChildren(); },
   };
-  const s = q("[data-sound]"), label = () => { s.innerHTML = SOUND; s.classList.toggle("muted", sound.mute); s.setAttribute("aria-label", sound.mute ? "소리 켜기" : "소리 끄기"); s.setAttribute("aria-pressed", sound.mute); };
-  k.toggleSound = (v = !sound.mute) => { sound.mute = v; label(); }; label(); s.addEventListener("click", () => { sound.start(); k.toggleSound(); });
-  k.volume = `<label class="slide"><span>소리</span><input type="range" min="0" max="100" value="${Math.round(sound.volume * 100)}" data-volume></label>`;
-  k.listen(root, "input", (e) => { if (e.target.matches("[data-volume]")) { sound.start(); sound.volume = e.target.value / 100; label(); } });
-  k.listen(window, "keydown", (e) => { if (e.code === "Escape" && leave) { e.preventDefault(); e.stopImmediatePropagation(); leave(); } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) k.toggleSound(); });
+  const s = q("[data-sound]"), label = () => { s.innerHTML = SOUND; s.classList.toggle("muted", sound.silent); s.setAttribute("aria-label", sound.silent ? "소리 켜기" : "소리 끄기"); };
+  k.toggleSound = () => { sound.toggle(); sound.start(); label(); }; label(); s.addEventListener("click", (e) => { k.toggleSound(); if (e.detail && !k.paused) k.rest?.()?.focus({ preventScroll: true }); });
+  k.volume = () => `<label class="slide"><span>소리</span><input type="range" min="0" max="100" value="${sound.mute ? 0 : Math.round(sound.volume * 100)}" data-volume></label>`;
+  k.listen(root, "input", (e) => { if (e.target.matches("[data-volume]")) { sound.volume = e.target.value / 100; sound.start(); label(); } });
+  k.listen(window, "keydown", (e) => { if (e.repeat) return; if (e.code === "Escape" && leave) { e.preventDefault(); e.stopImmediatePropagation(); leave(); } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) k.toggleSound(); });
   return k;
 }
 

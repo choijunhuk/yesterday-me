@@ -5,6 +5,7 @@ body { margin: 0; background: #ffe2cc; color: #fff; font: 17px/1.6 var(--font); 
 h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: 400; } ul { list-style: none; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; } button:disabled { cursor: default; }
 a { color: inherit; text-underline-offset: 4px; } [hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .loading { padding: 40px 24px; color: #5b3550; }
 
@@ -38,5 +39,5 @@ a { color: inherit; text-underline-offset: 4px; } [hidden] { display: none !impo
   .foot { flex-direction: column; align-items: stretch; padding: 0 16px max(14px, env(safe-area-inset-bottom)); gap: 10px; } .tip { font-size: 16px; line-height: 1.45; padding: 8px 12px; } .tip:empty { display: none; } .keys { margin: 0; } .keys button { flex: 1; padding-inline: 8px; }
   .maps section { grid-template-columns: minmax(0, 1fr); gap: 8px; } .maps h3 { text-align: left; } .maps section > div { grid-template-columns: repeat(5, minmax(0, 1fr)); } .over { padding-inline: 16px; } .row > * { flex: 1 1 auto; } .btn { padding-inline: 24px; }
 }
-@media (max-height: 480px) { .hud { padding: 6px var(--side); } .hud h1 { top: 8px; } .corner { top: 2px; } .days { padding: 3px 12px 4px 8px; gap: 0; } .days p { height: 17px; } .foot { flex-direction: row; align-items: end; padding-bottom: 8px; } .tip { font-size: 14px; max-width: 24em; padding: 5px 10px; } .keys button { min-height: 44px; } .copy { bottom: 16px; } .copy h2 { font-size: 60px; } .copy p { font-size: 15px; margin-top: 6px; } .copy .row { margin-top: 10px; } .won p { font-size: 15px; } .over h2 { font-size: 32px; } .over .row { margin-top: 10px; } }
+@media (max-height: 480px) { .hud { padding: 6px var(--side); } .hud h1 { top: 8px; } .corner { top: 2px; } .days { --slot: clamp(6px, calc((100vw - 330px) / var(--len)), 16px); padding: 3px 10px 4px 6px; gap: 0; } .days b { width: 32px; margin-right: 4px; } .days .g0 b, .days .g1 b { margin: 0 11px 0 6px; } .days p { height: 17px; } .foot { flex-direction: row; align-items: end; padding-bottom: 8px; } .tip { font-size: 14px; max-width: 24em; padding: 5px 10px; } .keys button { min-height: 44px; } .copy { bottom: 16px; } .copy h2 { font-size: 60px; } .copy p { font-size: 15px; margin-top: 6px; } .copy .row { margin-top: 10px; } .won p { font-size: 15px; } .over h2 { font-size: 32px; } .over .row { margin-top: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

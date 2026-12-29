@@ -78,7 +78,7 @@ export function makeStage(holder, { low = false } = {}) {
   return { r, scene, camera, comp, bloom, ao, grade: grade.uniforms, size,
     /** 느린 기기에서는 그림자 다듬기를 끄고 해상도를 낮춘다 */
     watch(dt, fit) { if (fixed) return; spent += dt; if (++n < 70) return; const a = spent / n; n = spent = 0; if (a < .024) return; if (ao.enabled) ao.enabled = false; else if (pr > .8) pr *= .8; else return; size(fit); },
-    dispose() { comp.dispose(); r.dispose(); } };
+    dispose() { for (const p of comp.passes) p.dispose?.(); comp.dispose(); r.dispose(); } };
 }
 
 /** 불씨, 먼지, 파편을 한꺼번에 그리는 입자 */
@@ -87,7 +87,7 @@ export function sparks(scene, max = 900) {
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("c", new THREE.BufferAttribute(col, 4)); g.setAttribute("s", new THREE.BufferAttribute(siz, 1));
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { px: { value: 1 } }, vertexShader: "attribute vec4 c; attribute float s; varying vec4 k; uniform float px; void main(){ k = c; vec4 p = modelViewMatrix * vec4(position, 1.); gl_PointSize = s * px / -p.z; gl_Position = projectionMatrix * p; }", fragmentShader: "varying vec4 k; void main(){ float d = length(gl_PointCoord - .5) * 2.; float a = smoothstep(1., 0., d); gl_FragColor = vec4(k.rgb * k.a * (a * a + smoothstep(.35, 0., d)), 1.); }" });
   const o = new THREE.Points(g, m); o.frustumCulled = false; scene.add(o);
-  return { o, m, add(q) { if (P.length >= max) P.shift(); P.push({ g: 0, drag: 1, size: .1, life: 1, sway: 0, ...q, age: 0 }); },
+  return { o, m, clear() { P.length = 0; }, add(q) { if (P.length >= max) P.shift(); P.push({ g: 0, drag: 1, size: .1, life: 1, sway: 0, ...q, age: 0 }); },
     run(dt, t) { let i = 0; for (let j = P.length - 1; j >= 0; j--) { const p = P[j]; p.age += dt; if (p.age >= p.life) { P.splice(j, 1); continue; } p.vy -= p.g * dt; const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= p.g ? 1 : k; p.vz *= k; p.x += (p.vx + Math.sin(t * 2 + j) * p.sway) * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.floor !== undefined && p.y < p.floor) { p.y = p.floor; p.vy *= -.35; p.vx *= .6; p.vz *= .6; } }
       for (const p of P) { const a = p.age / p.life, f = Math.min(1, a * 8) * (1 - a); pos.set([p.x, p.y, p.z], i * 3); col.set([p.r, p.gr, p.b, f * (p.bright ?? 1)], i * 4); siz[i] = p.size * (p.grow ? 1 + a * p.grow : 1); i++; }
       g.setDrawRange(0, i); for (const n of ["position", "c", "s"]) g.attributes[n].needsUpdate = true; } };

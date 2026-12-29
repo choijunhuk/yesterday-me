@@ -136,6 +136,7 @@ export function makeWorld(scene, garden, stones, small, glow) {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), Y = new THREE.Vector3(), many = (g, m, list, cast) => { if (!list.length) return; const o = keep(new THREE.InstancedMesh(g, m, list.length)); list.forEach(([x, y, z, q, c], i) => { o.setMatrixAt(i, M.compose(V.set(x, y, z), Q.setFromEuler(E.set(0, i * 1.7, 0)), Y.setScalar(q))); o.setColorAt(i, c === undefined ? tmp.setHSL(.24 + hash(i, 1, 1) * .05, cast ? .1 : .3, cast ? .92 : .72 + hash(i, 2, 1) * .22) : tmp.setHex(c)); }); o.receiveShadow = true; o.castShadow = !!cast; if (!cast) o.userData.noAO = true; root.add(o); }; many(bladeG, bladeM, grass); many(budG, budM, buds); trees.forEach((q, i) => many(treeG[i], treeM, q, true));
     parts.petals = trees[2].concat(trees[3]).filter((q) => q[1] > -1);
   };
+  W.dispose = () => own.forEach((x) => x.dispose());
   /** 발판에서 문까지 빛이 달려간다 */
   W.link = (k) => { for (const p of parts.plates) if (p.c === k) for (const g of parts.gates) if (g.k === k) links.push({ a: p, b: g, t: 0, col: new THREE.Color(TINT[k]) }); };
   /** 시각(hour)은 0 아침에서 1 저녁까지, dark는 밤의 짙기 */
