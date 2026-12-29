@@ -1,51 +1,47 @@
-// 게임의 틀: 화면, 윗줄, 안내, 소리, 정리
+// 게임의 틀: 화면, 윗줄, 안내, 덮는 판, 저장, 정리
 export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const touch = matchMedia("(hover: none)").matches;
 
-export function kit(root, id, name, hud) {
-  root.innerHTML = `<div class="board"></div>
-    <div class="hud"><h1>${name}</h1>${hud}<a href="https://github.com/choijunhuk/${id}">코드</a></div>
+const SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500z"/><path class="wave" d="M15 9c1.6 1.7 1.6 4.3 0 6M17.5 6.500c3 3 3 8 0 11"/><path class="off" d="M15.5 9.500l5 5M20.5 9.500l-5 5"/></svg>', MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+
+export function kit(root, id, name, sound) {
+  root.innerHTML = `<div class="stagehand"></div><div class="board"></div>
+    <div class="hud"><h1>${name}</h1><div class="mid"></div></div>
     <div class="foot"><p class="tip" role="status"></p><div class="keys"></div></div>
-    <div class="over" hidden></div>`;
-  const q = (s) => root.querySelector(s), off = [];
-  let alive = true, raf = 0, last = 0, audio, mute = true;
-  try { mute = localStorage.getItem("mute") !== "0"; } catch {}
+    <div class="over" role="dialog" aria-modal="true" hidden></div>
+    <div class="corner"><button type="button" class="icon" data-sound></button><button type="button" class="icon" data-menu aria-label="메뉴">${MENU}</button></div>`;
+  const q = (s) => root.querySelector(s), off = [], back = [".board", ".hud", ".foot", "[data-menu]"].map(q);
+  let alive = true, raf = 0, last = 0, leave = null, home = null;
+  const lock = (on) => { root.classList.toggle("paused", on); back.forEach((e) => { e.inert = on; }); };
   const k = {
-    board: q(".board"),
+    root, q, board: q(".board"), hand: q(".stagehand"), mid: q(".mid"), lock,
     listen(t, type, fn, opt) { t.addEventListener(type, fn, opt); off.push(() => t.removeEventListener(type, fn, opt)); },
     onStop(fn) { off.push(fn); },
-    get tipText() { return q(".tip").textContent; },
     tip(t) { if (q(".tip").textContent !== t) q(".tip").textContent = t; },
-    button(label, fn) { // 누르는 순간 반응하고, 키보드로도 된다
-      const b = document.createElement("button"); b.type = "button"; b.textContent = label; q(".keys").append(b);
-      b.addEventListener("click", (e) => { fn(); if (e.detail) q("canvas")?.focus({ preventScroll: true }); }); return b; // 마우스로 눌렀으면 키보드 조작을 게임으로 돌려준다
+    button(label, fn, cls = "") { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.className = cls; q(".keys").append(b); b.addEventListener("click", fn); return b; },
+    /** 화면을 덮는 판. data-go 단추를 누르면 pick에 값이 온다. pick이 참을 돌려주면 판이 남는다. Esc는 esc 값을 누른 것과 같다 */
+    panel(html, pick, { esc = null, kind = "", wait = 260 } = {}) {
+      const o = q(".over"); if (o.hidden) home = document.activeElement; o.hidden = false; o.className = `over ${kind}`; o.innerHTML = `<div>${html}</div>`; o.scrollTop = 0; lock(true); o.setAttribute("aria-label", o.querySelector("h2")?.textContent ?? name);
+      const born = performance.now(), go = (v) => { if (!pick(v)) k.close(); }; leave = esc === null ? null : () => go(esc);
+      o.onclick = (e) => { const b = e.target.closest("[data-go]"); if (b && !b.disabled && performance.now() - born >= Math.min(wait, 350)) go(b.dataset.go); }; // 두 번 누른 것이 다음 판까지 넘기지 않게
+      setTimeout(() => alive && !o.hidden && !o.contains(document.activeElement) && (o.querySelector("[data-first]") ?? o.querySelector(".btn, button"))?.focus({ preventScroll: true }), wait); // 급히 누르던 키가 바로 넘기지 않게
+      return o;
     },
-    /** 화면을 덮는 판. 단추를 누르면 닫히고, 그동안 뒤쪽은 잠긴다 */
-    panel(html, fn) {
-      const o = q(".over"), back = [".board", ".hud", ".foot"].map(q); o.hidden = false; o.innerHTML = `<div>${html}</div>`; back.forEach((e) => { e.inert = true; });
-      const close = () => { o.hidden = true; back.forEach((e) => { e.inert = false; }); q("canvas")?.focus({ preventScroll: true }); };
-      o.onclick = (e) => { const b = e.target.closest("button"); if (b) { close(); fn(b.dataset.go); } };
-      setTimeout(() => alive && !o.hidden && (o.querySelector(".btn, .now") ?? o.querySelector("button")).focus({ preventScroll: true }), 300); // 급히 누르던 키가 바로 넘기지 않게
-    },
+    close() { const o = q(".over"); if (o.hidden) return; o.hidden = true; o.onclick = null; leave = null; lock(false); if (home?.isConnected && !home.closest("[inert]")) home.focus({ preventScroll: true }); },
     get paused() { return !q(".over").hidden; },
-    loop(fn) {
-      const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min((t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); };
-      last = performance.now(); raf = requestAnimationFrame(go);
-    },
-    beep(f, long = .08, type = "sine", vol = .08, slide = 1) {
-      if (mute) return;
-      try {
-        audio ??= new AudioContext(); if (audio.state === "suspended") audio.resume();
-        const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-        o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f * slide), t + long);
-        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + long); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + long);
-      } catch {}
-    },
-    stop() { alive = false; cancelAnimationFrame(raf); off.forEach((f) => f()); audio?.close(); root.replaceChildren(); },
+    loop(fn) { const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min((t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); }; last = performance.now(); raf = requestAnimationFrame(go); },
+    stop() { alive = false; cancelAnimationFrame(raf); off.forEach((f) => f()); sound.stop(); root.replaceChildren(); },
   };
-  const s = k.button("", () => { mute = !mute; try { localStorage.setItem("mute", mute ? 1 : 0); } catch {} label(); k.beep(660); });
-  const label = () => { s.textContent = mute ? "소리 켜기" : "소리 끄기"; }; label(); s.className = "quiet";
+  const s = q("[data-sound]"), label = () => { s.innerHTML = SOUND; s.classList.toggle("muted", sound.mute); s.setAttribute("aria-label", sound.mute ? "소리 켜기" : "소리 끄기"); s.setAttribute("aria-pressed", sound.mute); };
+  k.toggleSound = (v = !sound.mute) => { sound.mute = v; label(); }; label(); s.addEventListener("click", () => { sound.start(); k.toggleSound(); });
+  k.volume = `<label class="slide"><span>소리</span><input type="range" min="0" max="100" value="${Math.round(sound.volume * 100)}" data-volume></label>`;
+  k.listen(root, "input", (e) => { if (e.target.matches("[data-volume]")) { sound.start(); sound.volume = e.target.value / 100; label(); } });
+  k.listen(window, "keydown", (e) => { if (e.code === "Escape" && leave) { e.preventDefault(); e.stopImmediatePropagation(); leave(); } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) k.toggleSound(); });
   return k;
 }
 
-export const ease = (t) => 1 - (1 - t) ** 3;
+/** 저장한 진행. 저장할 수 없는 브라우저에서도 게임은 돌아간다 */
+export function makeSave(id, first) {
+  let data = { ...first }; try { data = { ...first, ...JSON.parse(localStorage.getItem(id) || "{}") }; } catch {}
+  return { get: () => data, set(part) { data = { ...data, ...part }; try { localStorage.setItem(id, JSON.stringify(data)); } catch {} } };
+}

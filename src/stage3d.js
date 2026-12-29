@@ -13,7 +13,7 @@ export { THREE };
 
 export const load = (() => { const l = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); return (name) => l.loadAsync(new URL(`../assets/${name}.glb`, import.meta.url).href); })();
 
-const NOISE = `
+export const NOISE = `
 float h3(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y), mix(mix(h3(i+vec3(0,0,1)), h3(i+vec3(1,0,1)), f.x), mix(h3(i+vec3(0,1,1)), h3(i+vec3(1,1,1)), f.x), f.y), f.z); }
 float fbm(vec3 p){ return n3(p)*.5 + n3(p*2.1)*.25 + n3(p*4.3)*.15 + n3(p*9.1)*.1; }`;
@@ -61,8 +61,8 @@ export function assemble(kitScene) {
 const GRADE = { uniforms: { tDiffuse: { value: null }, t: { value: 0 }, hurt: { value: 0 }, dim: { value: 0 } }, vertexShader: "varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
   fragmentShader: `uniform sampler2D tDiffuse; uniform float t, hurt, dim; varying vec2 v;
   void main(){ vec2 c = v - .5; float r = dot(c, c); vec2 o = c * r * (.005 + hurt * .04); vec3 k = vec3(texture2D(tDiffuse, v + o).r, texture2D(tDiffuse, v).g, texture2D(tDiffuse, v - o).b);
-    float l = dot(k, vec3(.299, .587, .114)); k = mix(vec3(l), k, 1.12); k = mix(k * vec3(.93, .98, 1.1), k * vec3(1.06, 1., .93), smoothstep(.05, .6, l)); k = mix(k, k * k * (3. - 2. * k), .35);
-    k *= 1. - smoothstep(.16, .62, r) * .72; k = mix(k, k * vec3(1.2, .25, .2), hurt * smoothstep(.05, .5, r)); k *= 1. - dim;
+    float l = dot(k, vec3(.299, .587, .114)); k = mix(vec3(l), k, 1.08); k = mix(k * vec3(.97, .98, 1.08) + vec3(.012, .008, .022), k * vec3(1.04, 1., .95), smoothstep(.05, .6, l)); k = mix(k, k * k * (3. - 2. * k), .22);
+    k *= 1. - smoothstep(.2, .7, r) * .42; k = mix(k, k * vec3(1.2, .25, .2), hurt * smoothstep(.05, .5, r)); k *= 1. - dim;
     k += (fract(sin(dot(v * 917. + t, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022; gl_FragColor = vec4(k, 1.); }` };
 
 export function makeStage(holder, { low = false } = {}) {
