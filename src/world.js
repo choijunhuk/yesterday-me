@@ -1,9 +1,10 @@
 // 해시계 정원: 청자 판에 백자 길을 새기고, 발판과 문, 나무와 집을 얹는다. 판이 바뀌면 쓴 것을 모두 버린다
 import { THREE } from "./stage3d.js";
-import { forge, press, sign, kiln } from "./clay.js";
+import { forge, press, round, kiln } from "./clay.js";
+import { dish, INLAY, CRANE } from "./motif.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-export const TINT = { a: 0xf29a17, b: 0x2457d6, c: 0x9440c8, x: 0xdc3324, t: 0x55a51c };
+export const TINT = { a: 0xdd9420, b: 0x2453ad, c: 0x8446a6, x: 0xbf3526, t: 0x5f9a2c };
 const plateOf = (c) => (c === "Y" ? "t" : c.toLowerCase()), WALL = .3;
 const LOOK = { jade: 0x93bab0, deep: 0x5b9088, white: 0xf4eee2, grout: 0x9db3a4, brass: 0xd9a441, pine: 0x2f7561, bloom: 0xf2b6b6, roof: 0x2f5f86 };
 export const hash = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
@@ -29,18 +30,19 @@ export function makeWorld(scene, day, glow) {
 
   // ---------- 두고두고 쓰는 조각 ----------
   const shapes = {}, plateG = {}, slabG = {}, rough = (seed, r, n) => { const g = new THREE.SphereGeometry(r, 16, 11), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), k = 1 + Math.sin(x * n + seed) * Math.sin(y * n * 1.1 + seed * 2) * Math.sin(z * n + seed * 3) * .1; a.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals(); return g; };
+  /** 상감. 흰 흙과 검은 흙을 (x, y, z)에 새긴다 */
+  const carve = (F, k, r, x, y, z, turn = [0, 0, 0], edge = true, glow = -.95) => { const q = INLAY[k], o = { size: [r, 1, r], turn, gloss: 1 }; for (const g of q.light) F.add(g, 0xfff4e0, x, y, z, { ...o, glow }); for (const g of q.dark) F.add(g, 0x33403f, x, y, z, o); if (edge) F.add(q.rim, 0xfff4e0, x, y, z, { ...o, glow: glow * .6 }); return F; };
   for (const k of "abcxt") {
-    shapes[k] = [press(sign(k, k === "x" ? .4 : .34), .075, .02), press(sign(k, k === "x" ? .22 : .19), .02, .006, 1), press(sign(k, .115), .06, .012, 2)];
-    plateG[k] = forge().add(shapes[k][0], TINT[k], 0, 0, 0, { glow: -.55, gloss: 1 }).add(shapes[k][1], 0xfff6e6, 0, .068, 0, { glow: -.9 }).done();
-    // 문은 색 유약을 바른 판. 앞뒤와 윗면에 발판과 같은 무늬를 상감한다
-    for (const turnTop of [0, -Math.PI / 2]) { const S = forge().box(.78, .54, .34, TINT[k], 0, 0, 0, { r: .06, glow: -.4, gloss: 1 }); for (const e of [-1, 1]) S.add(shapes[k][2], 0xfff6e6, e * .22, .5, 0, { turn: [0, turnTop, 0], size: [.92, 1, .92], glow: -.9 }); for (const e of [0, 1]) S.add(shapes[k][1], 0xfff6e6, 0, .27, e ? -.166 : .166, { turn: [e ? -Math.PI / 2 : Math.PI / 2, 0, 0], size: 1.05, glow: -.9 }); slabG[k + turnTop] = S.done(); }
+    shapes[k] = [press(dish(k, .42), .07, .022), press(dish(k, .165), .05, .014, 2), press(dish(k, .455), .02, .008, 1)];
+    plateG[k] = carve(forge().add(shapes[k][0], TINT[k], 0, 0, 0, { glow: -.42, gloss: 1 }), k, .39, 0, .0715, 0).done();
+    // 문은 색 유약을 바른 판. 앞뒤와 윗면에 발판과 같은 무늬가 있어서, 내려가 문턱이 되어도 짝이 보인다
+    for (const turnTop of [0, -Math.PI / 2]) { const S = forge().box(.78, .54, .36, TINT[k], 0, 0, 0, { r: .06, glow: -.34, gloss: 1 }); for (const e of [-1, 1]) carve(S, k, .155, e * .19, .5415, 0, [0, turnTop, 0]); for (const e of [0, 1]) carve(S, k, .225, 0, .27, e ? -.1815 : .1815, [e ? -Math.PI / 2 : Math.PI / 2, 0, 0]); slabG[k + turnTop] = S.done(); }
   }
   const tile = (() => { const s = new THREE.Shape(); rounded(s, [[-.475, -.475], [.475, -.475], [.475, .475], [-.475, .475]], .07); return press(s, .07, .018, 2); })(), shard = [0, 1, 2, 3].map((i) => { const s = new THREE.Shape(), m = [.04, -.06], c = [[-.46, -.46], [.46, -.46], [.46, .46], [-.46, .46]], a = c[i], b = c[(i + 1) % 4], t = .5 + (i % 2 ? .12 : -.1), h = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], z = c[(i + 3) % 4], u = .5 + ((i + 3) % 2 ? .12 : -.1), g = [z[0] + (a[0] - z[0]) * u, z[1] + (a[1] - z[1]) * u], mid = [(a[0] + b[0] + z[0]) / 3 * .3, 0]; s.moveTo(...a); s.lineTo(...h); s.lineTo((h[0] + m[0]) / 2 + .03, (h[1] + m[1]) / 2 - .03); s.lineTo(...m); s.lineTo((g[0] + m[0]) / 2 - .03, (g[1] + m[1]) / 2 + .02); s.lineTo(...g); s.closePath(); return press(s, .07, .014, 1); });
   const petal = new THREE.CircleGeometry(.05, 10).scale(1, .5, 1).rotateX(-Math.PI / 2), dot = new THREE.CircleGeometry(.036, 12).rotateX(-Math.PI / 2);
-  const crane = (() => { const s = new THREE.Shape(), b = new THREE.Shape(), flat = (q) => new THREE.ShapeGeometry(q, 8).rotateX(-Math.PI / 2); s.moveTo(.62, .06); s.quadraticCurveTo(.44, .0, .3, .02); s.quadraticCurveTo(.2, .04, .14, .08); s.quadraticCurveTo(.16, .3, -.04, .52); s.quadraticCurveTo(-.1, .3, -.12, .08); s.quadraticCurveTo(-.2, .04, -.3, .03); s.quadraticCurveTo(-.2, -.05, -.12, -.06); s.quadraticCurveTo(-.12, -.26, -.22, -.42); s.quadraticCurveTo(.04, -.28, .1, -.05); s.quadraticCurveTo(.26, -.05, .4, -.03); s.quadraticCurveTo(.54, .01, .62, .06); b.moveTo(-.28, .02); b.lineTo(-.62, .05); b.lineTo(-.62, .025); b.lineTo(-.28, -.02); return [flat(s), flat(b)]; })();
   const chevron = (() => { const s = new THREE.Shape(); s.moveTo(-.1, -.24); s.lineTo(.02, -.24); s.lineTo(.2, 0); s.lineTo(.02, .24); s.lineTo(-.1, .24); s.lineTo(.08, 0); s.closePath(); return press(s, .02, .005, 1); })();
   const cloudG = (() => { const F = forge(); for (const [x, y, z, r] of [[0, 0, 0, 1], [1.05, -.12, .1, .74], [-1.1, -.14, .05, .8], [.45, .32, -.1, .72], [-.45, .28, .1, .66], [1.8, -.28, 0, .46], [-1.85, -.28, 0, .5]]) F.ball(r, 0xfdf6ec, x, y, z, { size: [1, .74, .85], gloss: .25, sides: 18 }); return F.done(); })(), clouds = new THREE.InstancedMesh(cloudG, leaf, 13), sky = Array.from({ length: 13 }, (_, i) => { const a = i / 13 * 6.283 + hash(i, 1, 1), r = 9.5 + hash(i, 2, 2) * 6; return { x: Math.cos(a) * r * 1.25, z: Math.sin(a) * r * .8 - 1.5, y: -5.5 - hash(i, 3, 3) * 5, s: .7 + hash(i, 4, 4) * 1.1, v: .06 + hash(i, 5, 5) * .08 }; }); clouds.frustumCulled = false; scene.add(clouds);
-  const starG = forge().add(press(sign("a", .068), .055, .014, 2), 0xffffff, 0, 0, 0, { gloss: 1 }).done(), motes = new THREE.MeshStandardMaterial({ roughness: .3, metalness: .3 });
+  const starG = forge().add(press(round(.068), .055, .014, 2), 0xffffff, 0, 0, 0, { gloss: 1 }).done(), motes = new THREE.MeshStandardMaterial({ roughness: .3, metalness: .3 });
 
   /** 소나무, 둥근 나무, 매화. 도자 인형처럼 덩어리로만 빚는다 */
   function tree(F, kind, x, y, z, s, q) {
@@ -54,12 +56,12 @@ export function makeWorld(scene, day, glow) {
   function house(H, x, z, k) {
     const F = forge(), at = (a, b, c) => [a, b, c]; F.box(.9, .07, .6, LOOK.white, ...at(0, 0, 0), { r: .04 }).box(.7, .5, .4, 0xfffaf0, ...at(0, .06, 0), { r: .04 }); for (const e of [-.33, .33]) F.rod(.03, .034, .5, 0xa3472f, ...at(e, .31, .22), { sides: 10 });
     const roof = new THREE.Shape(); roof.moveTo(-.56, .09); roof.quadraticCurveTo(-.3, .06, -.13, .33); roof.lineTo(.13, .33); roof.quadraticCurveTo(.3, .06, .56, .09); roof.quadraticCurveTo(.3, -.03, 0, -.03); roof.quadraticCurveTo(-.3, -.03, -.56, .09); const R = new THREE.ExtrudeGeometry(roof, { depth: .56, bevelEnabled: true, bevelThickness: .03, bevelSize: .025, bevelSegments: 2, curveSegments: 10 }).translate(0, 0, -.28); F.add(R, LOOK.roof, ...at(0, .56, .02), { gloss: 1 }); for (let i = -4; i <= 4; i++) F.rod(.014, .014, .56, 0x3f78a4, ...at(i * .055, .78 - Math.abs(i) * .008 + .09, .02), { turn: [Math.PI / 2, 0, 0], sides: 6, gloss: 1 }); F.rod(.035, .035, .64, 0x24496a, ...at(0, .915, .02), { turn: [Math.PI / 2, 0, 0], sides: 8, gloss: 1 });
-    F.box(.24, .33, .02, 0xffb04a, ...at(0, .07, .202), { r: .02, glow: .9 }).box(.03, .33, .03, 0x7a3a24, ...at(0, .07, .206), { r: .005 }); for (const e of [-.23, .23]) F.add(press(sign("a", .07), .02, .004, 1), 0xffb04a, ...at(e, .34, .196), { turn: [Math.PI / 2, 0, 0], glow: .9 }); H.paste(F.done(), x, .02, z - (k < 1 ? .35 : .4), k);
+    F.box(.24, .33, .02, 0xffb04a, ...at(0, .07, .202), { r: .02, glow: .9 }).box(.03, .33, .03, 0x7a3a24, ...at(0, .07, .206), { r: .005 }); for (const e of [-.23, .23]) F.add(press(round(.07), .02, .004, 1), 0xffb04a, ...at(e, .34, .196), { turn: [Math.PI / 2, 0, 0], glow: .9 }); H.paste(F.done(), x, .02, z - (k < 1 ? .35 : .4), k);
   }
 
   let root = new THREE.Group(), own = [], L = null, parts = {}, links = []; scene.add(root); const keep = (x) => { own.push(x); return x; };
   const W = { X: (i) => i % L.w - (L.w - 1) / 2, Z: (i) => Math.floor(i / L.w) - (L.h - 1) / 2, get root() { return root; }, get parts() { return parts; }, halo };
-  /** 판을 감싸는 해시계의 둘레. 둥글지만 네모난 길에 바싹 붙는다 */
+  /** 판을 감싸는 해시계의 둘레. 둥글지만 모난 길에 바싹 붙는다 */
   const RN = 2.7, oval = (a, b, t) => { const c = Math.cos(t), s = Math.sin(t), k = 1 / (Math.abs(c) ** RN + Math.abs(s) ** RN) ** (1 / RN); return [c * k * a, s * k * b]; };
   W.span = (level) => { const w = level.w / 2 + .12, h = level.h / 2 + .12, k = 2 ** (1 / RN); return [w * k + .42, h * k + .42]; };
 
@@ -81,17 +83,17 @@ export function makeWorld(scene, day, glow) {
     { const r = Array.from({ length: 90 }, (_, i) => oval(A - .13, B - .13, i / 90 * 6.28319)); inlay(r, 0, .03, LOOK.white); inlay(r, .05, .012, 0x3c4a4a); }
     const mum = (x, z, s) => { for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; F.add(petal, LOOK.white, x + Math.cos(a) * .1 * s, WALL + .003, z + Math.sin(a) * .1 * s, { turn: [0, -a, 0], size: s, gloss: 1 }); } F.add(dot, 0x3c4a4a, x, WALL + .004, z, { size: s, gloss: 1 }); };
     // 앞마당에는 구름 사이를 나는 학
-    for (const [t, r, s, a] of [[1.12, .5, .8, .5], [1.98, .5, .72, 2.75], [1.55, .42, .6, .2]]) { const [x, z] = oval(L.w / 2 * r + A * (1 - r), L.h / 2 * .5 + B * .5, t); if (B - L.h / 2 > .55) { F.add(crane[0], LOOK.white, x, WALL + .003, z, { turn: [0, a, 0], size: s, gloss: 1 }).add(crane[1], 0x3c4a4a, x, WALL + .005, z, { turn: [0, a, 0], size: s, gloss: 1 }); } }
+    for (const [t, r, s, a] of [[1.12, .5, .8, .5], [1.98, .5, .72, 2.75], [1.55, .42, .6, .2]]) { const [x, z] = oval(L.w / 2 * r + A * (1 - r), L.h / 2 * .5 + B * .5, t); if (B - L.h / 2 > .55) { F.add(CRANE[0], LOOK.white, x, WALL + .003, z, { turn: [0, a, 0], size: s, gloss: 1 }).add(CRANE[1], 0x3c4a4a, x, WALL + .005, z, { turn: [0, a, 0], size: s, gloss: 1 }); } }
     for (const [t, s] of [[.8, .9], [1.34, .8], [1.76, .9], [2.3, .85]]) { const [x, z] = oval((L.w / 2 + A) / 2 + .02, (L.h / 2 + B) / 2 + .02, t); mum(x, z, s); }
     const spots = [];
     [...L.cells].forEach((c, i) => {
       const cx = i % L.w, cy = Math.floor(i / L.w), x = X(i), z = Z(i); if (c === "#") { if (wall(cx, cy - 1)) spots.push([x, z]); return; }
       if (c !== "o") F.add(tile, tmp.setHex(LOOK.white).multiplyScalar(.95 + hash(i, seed, 1) * .07).getHex(), x, -.07, z, { gloss: .35 });
-      if (/[abcxt]/.test(c)) { const on = { value: 0 }, g = new THREE.Group(); g.position.set(x, 0, z); root.add(g); F.add(press(sign(c, c === "x" ? .455 : .395), .022, .008, 1), LOOK.brass, x, 0, z, { gloss: 1, glow: -.25 }); mesh(plateG[c], keep(bake({ on })), 0, .015, 0, g); parts.plates.push({ c, i, x, z, g, on, hit: 0 }); }
+      if (/[abcxt]/.test(c)) { const on = { value: 0 }, g = new THREE.Group(); g.position.set(x, 0, z); root.add(g); F.add(shapes[c][2], LOOK.brass, x, 0, z, { gloss: 1, glow: -.25 }); mesh(plateG[c], keep(bake({ on })), 0, .015, 0, g); parts.plates.push({ c, i, x, z, g, on, hit: 0 }); }
       if (/[ABCXTY]/.test(c)) {
         const side = wall(cx - 1, cy) && wall(cx + 1, cy) || !(wall(cx, cy - 1) && wall(cx, cy + 1)), k = plateOf(c), on = { value: 0 }, g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = side ? 0 : Math.PI / 2; root.add(g);
-        for (const e of [-1, 1]) { const px = side ? x + e * .44 : x, pz = side ? z : z + e * .44; F.rod(.05, .062, .66, LOOK.white, px, .33, pz, { sides: 14 }).rod(.085, .085, .04, LOOK.brass, px, .67, pz, { gloss: 1 }).add(shapes[k][2], TINT[k], px, .84, pz + .02, { turn: [1.05, 0, 0], size: 1.25, gloss: 1, glow: -1 }); }
-        F.add(shapes[k][1], TINT[k], x, .001, z + (side ? .33 : 0), { size: .7, glow: -1.2 }).add(shapes[k][1], TINT[k], x + (side ? 0 : .33), .001, z - (side ? .33 : 0), { size: .7, glow: -1.2 }); if (!side) F.add(shapes[k][1], TINT[k], x - .33, .001, z, { size: .7, glow: -1.2 }); F.box(side ? .8 : .36, .004, side ? .36 : .8, 0x5d6f68, x, 0, z, { r: .02 });
+        for (const e of [-1, 1]) { const px = side ? x + e * .44 : x, pz = side ? z : z + e * .44; F.rod(.05, .062, .66, LOOK.white, px, .33, pz, { sides: 14 }).rod(.085, .085, .04, LOOK.brass, px, .67, pz, { gloss: 1 }).add(shapes[k][1], TINT[k], px, .84, pz, { turn: [.95, 0, 0], gloss: 1, glow: -.6 }); carve(F, k, .15, px, .84 + .0515 * Math.cos(.95), pz + .0515 * Math.sin(.95), [.95, 0, 0], false); }
+        F.box(side ? .82 : .4, .004, side ? .4 : .82, LOOK.brass, x, 0, z, { r: .03, gloss: 1, glow: -.25 });
         const v = mesh(slabG[k + (side ? 0 : -Math.PI / 2)], keep(bake({ on })), 0, 0, 0, g); parts.gates.push({ c, k, i, on, up: 1, x, z, col: TINT[k], hit: 0, v });
       }
       if (c === "o") { const g = new THREE.Group(); g.position.set(x, -.07, z); root.add(g); const on = { value: 0 }, m = keep(bake({ on })), S = shard.map((q, n) => mesh(keep(forge().add(q, n % 2 ? 0xe3d3bc : 0xeee0cb, 0, 0, 0, { gloss: .3 }).done()), m, 0, 0, 0, g)); F.box(.95, .01, .95, LOOK.brass, x, -.06, z, { gloss: 0, r: .02 }).box(.86, .01, .86, 0x1b1f22, x, -.055, z, { gloss: 0, r: .02 }); parts.cracks.push({ i, g, S, on, fall: 0, x, z }); }
@@ -117,7 +119,7 @@ export function makeWorld(scene, day, glow) {
   W.tick = (dt, t, { hour, used, blaze, still }) => {
     const night = day.air.night.value;
     for (const p of parts.plates) { p.on.value += ((p.down ? 1 : 0) - p.on.value) * Math.min(1, dt * 10); p.hit = Math.max(0, p.hit - dt * 2.2); p.g.position.y = -.045 * p.on.value; if (p.down) { tmp.setHex(p.c === "b" ? 0x5b8cff : TINT[p.c]); glow.mark(p.x, .12, p.z, 1.3 + p.hit, tmp.r * .5, tmp.g * .5, tmp.b * .5); } }
-    for (const g of parts.gates) { g.up += ((g.open ? 0 : 1) - g.up) * Math.min(1, dt * (g.open ? 9 : 14)); g.hit = Math.max(0, g.hit - dt * 3); g.on.value = g.hit * 2; g.v.position.y = -.075 - (1 - g.up) * .5 + .075 * g.up; g.v.visible = g.up > .02; }
+    for (const g of parts.gates) { g.up += ((g.open ? 0 : 1) - g.up) * Math.min(1, dt * (g.open ? 9 : 14)); g.hit = Math.max(0, g.hit - dt * 3); g.on.value = g.hit * 2; g.v.position.y = -.529 * (1 - g.up);  }
     for (const c of parts.cracks) { c.fall = Math.max(0, Math.min(1.2, c.fall + dt * (c.broken ? 1.7 : -3.2))); c.S.forEach((o, n) => { const f = Math.max(0, c.fall - n * .07); o.position.set(0, -f * f * 4.5, 0); o.rotation.set(f * (n % 2 ? 1.1 : -.8), 0, f * (n > 1 ? .9 : -1)); o.visible = f < .85; }); c.g.position.x = c.x + (c.worn && !c.broken && !still ? Math.sin(t * 40) * .006 : 0); }
     links = links.filter((l) => { const was = l.t; l.t += dt * 3.2; for (let s = was; s < Math.min(1, l.t); s += .03) { const h = Math.sin(s * Math.PI) * .5; glow.add({ x: l.a.x + (l.b.x - l.a.x) * s, y: .15 + h, z: l.a.z + (l.b.z - l.a.z) * s, vx: 0, vy: .1, vz: 0, r: l.col.r * 3, gr: l.col.g * 3, b: l.col.b * 3, life: .5, size: .11 }); } if (l.t >= 1) l.b.hit = 1; return l.t < 1; });
     const o = parts.marks; if (o) { for (let i = 0; i < o.count; i++) { const f = Math.max(0, Math.min(1, used - i)); o.setColorAt(i, bright.copy(gold).multiplyScalar(1 + night * .8).lerp(ash, f)); } o.instanceColor.needsUpdate = true; }

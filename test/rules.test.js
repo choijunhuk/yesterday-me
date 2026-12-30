@@ -49,7 +49,7 @@ test("빠르게 누른 방향은 순서대로 모두 남는다", () => {
   assert.deepEqual(dayFull(["R", "U"]), []); assert.deepEqual(dayFull(["R", "E", "U"]), ["E", "U"]); assert.deepEqual(turnQueue(["R", "E", "U"]), ["D", "E", "L"]);
 });
 test("판과 걸음을 글로 옮긴다", () => {
-  const L = parse(["a.S.A.G"]), days = ["LL"]; let s = morning(L, 2); assert.match(describe(L, s, days, 10), /1줄: 1칸 동그라미 발판, 2칸 바닥, 3칸 출발점, 4칸 바닥, 5칸 동그라미 문 닫힘, 6칸 바닥, 7칸 집\. 나는 1줄 3칸\. 남은 걸음 10\. 어제 1은 1줄 3칸\. 누른 방향은 왼쪽 2번\./);
-  let n = step(L, s, ["L", "R"]); assert.equal(announce(L, s, n, "R", 9), "오른쪽, 1줄 4칸. 어제 1, 1줄 2칸. 남은 걸음 9."); s = n; n = step(L, s, ["L", "R"]); assert.equal(announce(L, s, n, "R", 8), "오른쪽 막힘, 1줄 4칸. 동그라미 문 열림. 어제 1, 1줄 1칸. 남은 걸음 8.");
+  const L = parse(["a.S.A.G"]), days = ["LL"]; let s = morning(L, 2); assert.match(describe(L, s, days, 10), /1줄: 1칸 국화 발판, 2칸 바닥, 3칸 출발점, 4칸 바닥, 5칸 국화 문 닫힘, 6칸 바닥, 7칸 집\. 나는 1줄 3칸\. 남은 걸음 10\. 어제 1은 1줄 3칸\. 누른 방향은 왼쪽 2번\./);
+  let n = step(L, s, ["L", "R"]); assert.equal(announce(L, s, n, "R", 9), "오른쪽, 1줄 4칸. 어제 1, 1줄 2칸. 남은 걸음 9."); s = n; n = step(L, s, ["L", "R"]); assert.equal(announce(L, s, n, "R", 8), "오른쪽 막힘, 1줄 4칸. 국화 문 열림. 어제 1, 1줄 1칸. 남은 걸음 8.");
   for (const v of LEVELS) { const M = P(v), t = describe(M, morning(M, v.people), v.answer.slice(0, -1), v.len); assert.doesNotMatch(t, /undefined/); assert.ok(t.length < 1500, `${name(v)} ${t.length}`); }
 });

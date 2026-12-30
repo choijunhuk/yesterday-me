@@ -1,11 +1,11 @@
 // 판을 글로 옮긴다. 화면을 볼 수 없는 사람이 듣는 설명이다
 import { isOpen } from "./rules.js";
-const SHAPE = { a: "동그라미", b: "세모", c: "네모", x: "가위표", t: "마름모" }, WAY = { ">": "오른쪽", "<": "왼쪽", "^": "위쪽", v: "아래쪽" }, KEY = { R: "오른쪽", L: "왼쪽", U: "위쪽", D: "아래쪽", W: "기다림" };
+const SHAPE = { a: "국화", b: "물결", c: "구름", x: "매화", t: "학" }, WAY = { ">": "오른쪽", "<": "왼쪽", "^": "위쪽", v: "아래쪽" }, KEY = { R: "오른쪽", L: "왼쪽", U: "위쪽", D: "아래쪽", W: "기다림" };
 const PLAIN = { "#": "벽", ".": "바닥", S: "출발점", G: "집" };
 
 export const place = (L, i) => `${Math.floor(i / L.w) + 1}줄 ${i % L.w + 1}칸`;
 export function cellName(L, s, i) {
-  const c = L.cells[i]; if (PLAIN[c]) return PLAIN[c]; if (WAY[c]) return `${WAY[c]}으로만 들어서는 길`; if (c === "t") return "마름모 스위치";
+  const c = L.cells[i]; if (PLAIN[c]) return PLAIN[c]; if (WAY[c]) return `${WAY[c]}으로만 들어서는 길`; if (c === "t") return "학 스위치";
   if (c === "o") return s.broken >> L.cracks.indexOf(i) & 1 ? "무너진 바닥" : "금 간 바닥"; if (SHAPE[c]) return `${SHAPE[c]} 발판`;
   return `${SHAPE[c === "Y" ? "t" : c.toLowerCase()]} 문 ${isOpen(L, s, i) ? "열림" : "닫힘"}`;
 }

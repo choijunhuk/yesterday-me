@@ -28,14 +28,7 @@ export function press(shape, high, soft = .03, steps = 3) { const g = new THREE.
 const boxes = new Map();
 function slab(w, d, h, r) { const key = [w, d, h, r].join(); if (!boxes.has(key)) { const s = new THREE.Shape(), a = w / 2, b = d / 2, q = Math.min(r, a * .9, b * .9); s.moveTo(-a + q, -b); s.lineTo(a - q, -b); s.quadraticCurveTo(a, -b, a, -b + q); s.lineTo(a, b - q); s.quadraticCurveTo(a, b, a - q, b); s.lineTo(-a + q, b); s.quadraticCurveTo(-a, b, -a, b - q); s.lineTo(-a, -b + q); s.quadraticCurveTo(-a, -b, -a + q, -b); boxes.set(key, press(s, h, Math.min(r * .7, h * .4), 2)); } return boxes.get(key); }
 
-/** 발판과 문의 다섯 모양: 동그라미, 세모, 네모, 가위표, 마름모 */
-export function sign(k, r) {
-  const s = new THREE.Shape(), poly = (p) => { p.forEach(([x, y], i) => { const [a, b] = p.at(i - 1), [c, d] = p[(i + 1) % p.length], q = Math.min(.3, .09 * r / Math.hypot(a - x, b - y) * 2), w = Math.min(.3, .09 * r / Math.hypot(c - x, d - y) * 2), A = [x + (a - x) * q, y + (b - y) * q], B = [x + (c - x) * w, y + (d - y) * w]; i ? s.lineTo(...A) : s.moveTo(...A); s.quadraticCurveTo(x, y, ...B); }); s.closePath(); };
-  if (k === "a") s.absarc(0, 0, r, 0, Math.PI * 2); else if (k === "b") poly([90, 210, 330].map((d) => [Math.cos(d * Math.PI / 180) * r * 1.2, Math.sin(d * Math.PI / 180) * r * 1.2 - r * .18]));
-  else if (k === "c") poly([[-.88, -.88], [.88, -.88], [.88, .88], [-.88, .88]].map(([x, y]) => [x * r, y * r])); else if (k === "t") poly([[0, -1.18], [1.18, 0], [0, 1.18], [-1.18, 0]].map(([x, y]) => [x * r, y * r]));
-  else { const t = .3, o = [[t, t], [1.1, t], [1.1, -t], [t, -t], [t, -1.1], [-t, -1.1], [-t, -t], [-1.1, -t], [-1.1, t], [-t, t], [-t, 1.1], [t, 1.1]].reverse(); poly(o.map(([x, y]) => [(x - y) * .7071 * r, (x + y) * .7071 * r])); }
-  return s;
-}
+export const round = (r) => { const s = new THREE.Shape(); s.absarc(0, 0, r, 0, Math.PI * 2); return s; };
 
 /** 유약의 잔금(빙렬)과 흙의 얼룩. 빨강은 금, 초록은 얼룩 */
 function crackle(n = 512) {
@@ -47,7 +40,7 @@ function crackle(n = 512) {
   }
   const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t;
 }
-/** 유약 재질을 만드는 곳. air는 시각에 따라 바뀌는 빛이고, 하늘이 유약에 비친다 */
+/** 유약 재질을 만드는 곳. air는 시각에 따라 바뀌는 빛이고, 하늘과 저녁의 낮은 해(sheen)가 유약에 비친다 */
 export function kiln(air) {
   const crack = { value: crackle() };
   return ({ on = { value: 0 }, ...more } = {}) => {
@@ -55,11 +48,11 @@ export function kiln(air) {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, air, { crack, on });
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 fx; varying vec2 vFx; varying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFx = fx; { mat4 k = modelMatrix;\n#ifdef USE_INSTANCING\nk = k * instanceMatrix;\n#endif\nvW = (k * vec4(position, 1.)).xyz; vN = normalize(mat3(k) * normal); }");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vFx; varying vec3 vW, vN; uniform sampler2D crack, occ; uniform vec4 occAt; uniform vec3 skyHi, skyLo; uniform float night, on;")
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vFx; varying vec3 vW, vN; uniform sampler2D crack, occ; uniform vec4 occAt; uniform vec3 skyHi, skyLo, sunD, sheen; uniform float night, on;")
         .replace("#include <map_fragment>", `vec2 cu = abs(vN.y) > .6 ? vW.xz : abs(vN.x) > abs(vN.z) ? vW.zy : vW.xy; vec4 ck = texture2D(crack, cu * .3); diffuseColor.rgb *= (1. - ck.r * .16 * vFx.y) * (.95 + ck.g * .1);
           float shut = texture2D(occ, (vW.xz - occAt.xy) * occAt.zw).r; diffuseColor.rgb *= mix(1., mix(.5, 1., smoothstep(0., .3, vW.y)), shut * step(-.3, vW.y) * (1. - smoothstep(.27, .3, vW.y)));`)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(roughness - vFx.y * .1 + ck.g * .08, .12, 1.);")
-        .replace("#include <opaque_fragment>", "{ vec3 V = normalize(cameraPosition - vW), R = reflect(-V, normalize(vN)); float f = .03 + .5 * pow(1. - max(0., dot(V, normalize(vN))), 4.); outgoingLight += mix(skyLo, skyHi, smoothstep(-.1, .8, R.y)) * f * vFx.y; float g = vFx.x < 0. ? -vFx.x * night : vFx.x; outgoingLight += diffuseColor.rgb * (g * (1. + on * 1.6) + .09); }\n#include <opaque_fragment>");
+        .replace("#include <opaque_fragment>", "{ vec3 V = normalize(cameraPosition - vW), R = reflect(-V, normalize(vN)); float f = .03 + .5 * pow(1. - max(0., dot(V, normalize(vN))), 4.); outgoingLight += mix(skyLo, skyHi, smoothstep(-.1, .8, R.y)) * f * vFx.y; outgoingLight += sheen * pow(max(0., dot(R, sunD)), 3.) * vFx.y * (.35 + .65 * diffuseColor.rgb); float g = vFx.x < 0. ? -vFx.x * night : vFx.x; outgoingLight += diffuseColor.rgb * (g * (1. + on * 1.6) + .09); }\n#include <opaque_fragment>");
     };
     m.customProgramCacheKey = () => "glaze"; return m;
   };
@@ -70,9 +63,9 @@ export function figure(src, air, glass = null, grain = 0) {
   const m = src.clone(); m.roughness = .5; m.metalness = 0; const u = { gc: { value: new THREE.Color(glass ?? 0) }, gone: { value: 0 } }; if (glass !== null) { m.transparent = true; m.depthWrite = true; m.map = null; m.color.set(glass); }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, air, u); s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; uniform vec3 skyHi, skyLo, gc; uniform float night, gone;")
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; uniform vec3 skyHi, skyLo, sheen, gc; uniform float night, gone;")
       .replace("#include <map_fragment>", glass !== null ? "" : "#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .55, .15))) * vec3(1.15, 1.02, .86), .18) * 1.12;")
       .replace("#include <opaque_fragment>", glass !== null ? `float fr = pow(1. - max(0., dot(normalize(vViewPosition), normal)), 1.7), band = ${grain ? "smoothstep(.3, .22, length(fract(vec2(vW.x + vW.z, vW.y) * 9.) - .5))" : "smoothstep(.36, .44, abs(fract(vW.y * 8.) - .5))"}; outgoingLight = mix(gc * (.62 + .5 * outgoingLight), mix(gc, vec3(1.), .6) * 1.5, clamp(fr + band * .3, 0., 1.)); diffuseColor.a = clamp(.42 + fr * .6 + band * .18, 0., .97) * (1. - gone);\n#include <opaque_fragment>`
-        : "float fr = pow(1. - max(0., dot(normalize(vViewPosition), normal)), 3.); outgoingLight += mix(skyLo, vec3(1., .86, .6), .3) * fr * .55 + diffuseColor.rgb * night * .22;\n#include <opaque_fragment>"); };
+        : "float fr = pow(1. - max(0., dot(normalize(vViewPosition), normal)), 3.); outgoingLight += mix(skyLo, vec3(1., .86, .6), .3) * fr * .55 + diffuseColor.rgb * (night * .22 + sheen * .22 + sheen.r * .12);\n#include <opaque_fragment>"); };
   m.customProgramCacheKey = () => "figure" + (glass !== null ? "g" + grain : ""); m.userData.u = u; return m;
 }
