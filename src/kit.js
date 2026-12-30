@@ -5,7 +5,7 @@ export const touch = matchMedia("(hover: none)").matches;
 const SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500z"/><path class="wave" d="M15 9c1.6 1.7 1.6 4.3 0 6M17.5 6.500c3 3 3 8 0 11"/><path class="off" d="M15.5 9.500l5 5M20.5 9.500l-5 5"/></svg>', MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 
 export function kit(root, id, name, sound) {
-  root.innerHTML = `<div class="stagehand"></div><div class="board"></div>
+  root.innerHTML = `<div class="board"></div>
     <div class="hud"><h1>${name}</h1><div class="mid"></div></div>
     <div class="foot"><p class="tip" role="status"></p><div class="keys"></div></div>
     <div class="over" role="dialog" aria-modal="true" hidden></div>
@@ -14,7 +14,7 @@ export function kit(root, id, name, sound) {
   let alive = true, raf = 0, last = 0, leave = null, home = null;
   const lock = (on) => { root.classList.toggle("paused", on); for (const e of [...back, ...root.querySelectorAll(".title > *")]) e.inert = on; };
   const k = {
-    root, q, board: q(".board"), hand: q(".stagehand"), mid: q(".mid"), lock,
+    root, q, board: q(".board"), mid: q(".mid"), lock,
     listen(t, type, fn, opt) { t.addEventListener(type, fn, opt); off.push(() => t.removeEventListener(type, fn, opt)); },
     onStop(fn) { off.push(fn); },
     tip(t) { if (q(".tip").textContent !== t) q(".tip").textContent = t; },
@@ -29,7 +29,12 @@ export function kit(root, id, name, sound) {
     },
     close() { const o = q(".over"); if (o.hidden) return; o.hidden = true; o.onclick = null; leave = null; lock(false); const to = k.rest?.() ?? home; if (to?.isConnected && !to.closest("[inert]")) to.focus({ preventScroll: true }); },
     get paused() { return !q(".over").hidden; },
-    loop(fn) { const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min(Math.max(0, t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); }; last = performance.now(); raf = requestAnimationFrame(go); },
+    /** 장면마다 fn(흐른 시간, 시각). 탭이 숨거나 화면 밖으로 나가면 멈춘다. step(1/30)을 부르면 손으로 한 장면씩 넘긴다(녹화와 시험용) */
+    loop(fn) {
+      let inView = true, own = 0, byHand = false; k.step = (dt) => { byHand = true; own += dt; fn(dt, own); };
+      const go = (t) => { raf = 0; if (!alive || document.hidden || !inView) return; raf = requestAnimationFrame(go); const dt = Math.min(Math.max(0, t - last) / 1000, .05); last = t; if (!byHand) fn(dt, t / 1000); }, wake = () => { if (alive && !raf && !document.hidden && inView) { last = performance.now(); raf = requestAnimationFrame(go); } };
+      const see = new IntersectionObserver((l) => { inView = l.at(-1).isIntersecting; wake(); }); see.observe(root); off.push(() => see.disconnect()); k.listen(document, "visibilitychange", wake); wake();
+    },
     stop() { alive = false; cancelAnimationFrame(raf); off.forEach((f) => f()); sound.stop(); root.replaceChildren(); },
   };
   const s = q("[data-sound]"), label = () => { s.innerHTML = SOUND; s.classList.toggle("muted", sound.silent); s.setAttribute("aria-label", sound.silent ? "소리 켜기" : "소리 끄기"); };
