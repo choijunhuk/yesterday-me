@@ -29,7 +29,7 @@ export function kit(root, id, name, sound) {
     },
     close() { const o = q(".over"); if (o.hidden) return; o.hidden = true; o.onclick = null; leave = null; lock(false); const to = k.rest?.() ?? home; if (to?.isConnected && !to.closest("[inert]")) to.focus({ preventScroll: true }); },
     get paused() { return !q(".over").hidden; },
-    loop(fn) { const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min((t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); }; last = performance.now(); raf = requestAnimationFrame(go); },
+    loop(fn) { const go = (t) => { if (!alive) return; raf = requestAnimationFrame(go); const dt = Math.min(Math.max(0, t - last) / 1000, .05); last = t; if (!document.hidden) fn(dt, t / 1000); }; last = performance.now(); raf = requestAnimationFrame(go); },
     stop() { alive = false; cancelAnimationFrame(raf); off.forEach((f) => f()); sound.stop(); root.replaceChildren(); },
   };
   const s = q("[data-sound]"), label = () => { s.innerHTML = SOUND; s.classList.toggle("muted", sound.silent); s.setAttribute("aria-label", sound.silent ? "소리 켜기" : "소리 끄기"); };
