@@ -1,5 +1,5 @@
 import { kit, makeSave, calm, touch } from "./kit.js";
-import { DIRS, parse, replay, isOpen, turnRows, turnKeys, canArrive } from "./rules.js";
+import { DIRS, parse, replay, step, isOpen, turnRows, turnKeys, canArrive } from "./rules.js";
 import { enqueue, dayFull, turnQueue } from "./queue.js";
 import { describe, announce } from "./describe.js";
 import { LEVELS, CHAPTERS, OLD } from "./levels.js";
@@ -45,7 +45,7 @@ export async function start(root) {
   const packM = new THREE.MeshStandardMaterial({ color: 0xc02f2b, roughness: .8 }), rollM = new THREE.MeshStandardMaterial({ color: 0xd8b98a, roughness: .9 }), packG = new THREE.CapsuleGeometry(.26, .26, 6, 14), rollG = new THREE.CapsuleGeometry(.11, .46, 4, 10).rotateZ(Math.PI / 2), ringG = new THREE.RingGeometry(.27, .33, 40).rotateX(-Math.PI / 2), arrowG = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-.09, 0, .36, .09, 0, .36, 0, 0, .5], 3));
   const ghostM = GHOST.map((c) => { const col = new THREE.Color(c), m = rim(new THREE.MeshStandardMaterial({ color: col, transparent: true, emissive: col, emissiveIntensity: .5, roughness: .4 }), col.clone().lerp(new THREE.Color(0xffffff), .5), 2.4); m.transparent = true; m.opacity = .62; return m; }), solidM = new Map(), flatM = (c, o = .9) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide }), ringM = [...GHOST.map((c) => flatM(c)), flatM(0xffd06a, .85)];
   const badge = GHOST.map((c, i) => { const q = document.createElement("canvas"); q.width = q.height = 96; const g = q.getContext("2d"); g.beginPath(); g.arc(48, 48, 40, 0, 7); g.fillStyle = "#" + new THREE.Color(c).multiplyScalar(.62).getHexString(); g.fill(); g.lineWidth = 6; g.strokeStyle = "#fff"; g.stroke(); g.fillStyle = "#fff"; g.font = "700 56px Pretendard Variable, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(i + 1, 48, 52); const t = new THREE.CanvasTexture(q); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }); });
-  let folk = [], clock = 0;
+  let folk = [], clock = 0; const white = new THREE.Color(0xffffff);
   function person(n) {
     const g = new THREE.Group(), b = cloneSkin(body.scene), solid = [], soft = []; b.scale.setScalar(.47); g.add(b); const add = (geo, m, p, y) => { const o = new THREE.Mesh(geo, m); o.position.set(0, y, -.42); o.castShadow = o.receiveShadow = true; p.add(o); return o; }, chest = b.getObjectByName("chest"); if (chest) { add(packG, packM, chest, .3).scale.set(1.15, 1, .75); add(rollG, rollM, chest, .66); }
     b.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (!solidM.has(o.material)) solidM.set(o.material, o.material === packM || o.material === rollM ? o.material : rim(o.material, 0xffe0b0, .4)); solid.push([o, solidM.get(o.material)]); soft.push([o, ghostM[n % 2]]); });
@@ -64,6 +64,15 @@ export async function start(root) {
     const all = [...days, today]; strip.style.setProperty("--len", level().len); strip.setAttribute("aria-label", `${days.length + 1}일째, 오늘 남은 걸음 ${level().len - today.length}`);
     strip.innerHTML = all.map((d, n) => { const me = n === days.length; return `<p class="${me ? "me" : "g" + n}"><b>${me ? "오늘" : n + 1}</b>${Array.from({ length: level().len }, (_, i) => `<i${d[i] ? ` data-k="${d[i]}"` : ""} class="${i < t ? "past" : i === t ? "now" : ""}"></i>`).join("")}</p>`; }).join("");
   }
+  // 어제의 내가 앞으로 네 걸음 동안 밟을 자리. 오늘의 내가 지금 자리에 서 있다고 보고 셈하므로, 한 걸음 옮길 때마다 달라진다
+  const TRAIL = 4, SUB = 3, dotsM = new THREE.InstancedMesh(new THREE.CircleGeometry(.095, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: .92, depthWrite: false }), 4 * TRAIL * SUB), dotAt = new THREE.Matrix4(), dotC = new THREE.Color(); dotsM.frustumCulled = false; dotsM.userData.noAO = true; dotsM.renderOrder = 3; dotsM.count = 0; scene.add(dotsM);
+  function trail(t) {
+    let n = 0; if (!over && !titled) { let q = s; const from = s.at.map((p) => [W.X(p), W.Z(p)]);
+      for (let i = 0; i < TRAIL && t + i < level().len; i++) { const next = step(L, q, [...days.map((d) => d[t + i] ?? "W"), "W"]);
+        for (let g = 0; g < days.length; g++) { if (next.at[g] === q.at[g]) continue; const [ox, oz] = spread(s.at, g), a = [W.X(q.at[g]), W.Z(q.at[g])], b = [W.X(next.at[g]), W.Z(next.at[g])]; for (let j = 1; j <= SUB; j++) { const k = j / SUB, far = i + k; if (far < .5) continue; const size = (j === SUB ? 1.7 : .8) * (1 - far / (TRAIL + 1.6)); dotAt.makeScale(size, 1, size).setPosition(a[0] + (b[0] - a[0]) * k + ox * .6, .1, a[1] + (b[1] - a[1]) * k + oz * .6); dotsM.setMatrixAt(n, dotAt); dotsM.setColorAt(n++, dotC.set(GHOST[g % 2]).lerp(white, .42)); } }
+        q = next; } }
+    dotsM.count = n; dotsM.instanceMatrix.needsUpdate = true; if (dotsM.instanceColor) dotsM.instanceColor.needsUpdate = true;
+  }
   /** 지금 상태를 화면으로. how: 걸음 step, 무르기 back, 새 아침 dawn, 바로 now */
   function show(how, t = today.length) {
     const all = [...days, today]; s = replay(L, all, t);
@@ -77,7 +86,7 @@ export async function start(root) {
     for (const p of W.parts.plates) { const d = s.at.includes(p.i); if (how === "step" && d && !p.down) { p.hit = 1; if (!over) fx.plate(p.c); W.link(p.c); } p.down = d; }
     let rung = false; for (const g of W.parts.gates) { const open = isOpen(L, s, g.i); if (how === "step" && open !== g.open) { if (!rung && !over) fx.door(open); rung = true; swirl(g.x, g.z, g.col, 16); g.hit = 1; } g.open = open; if (how === "now") g.up = open ? 0 : 1.12; }
     for (const c of W.parts.cracks) { const b = !!(s.broken >> L.cracks.indexOf(c.i) & 1); if (b && !c.broken && how === "step") { if (!over) fx.crumble(); for (let i = 0; i < 26; i++) glow.add({ x: c.x + (Math.random() - .5) * .8, y: 0, z: c.z + (Math.random() - .5) * .8, vx: Math.random() - .5, vy: .8 + Math.random(), vz: Math.random() - .5, r: .7, gr: .55, b: .4, life: .8, size: .14, g: 2.5 }); } c.broken = b; if (how !== "step") c.fall = b ? 1 : 0; c.worn = s.at.includes(c.i); }
-    timeline(t); if (!over) mapText.textContent = describe(L, s, days, level().len - today.length); undoB.disabled = demo || over || (!today && !days.length); endB.hidden = last(); endB.disabled = demo || over || !today; endB.classList.toggle("ready", !last() && s.at[days.length] !== L.start && W.parts.plates.some((p) => p.i === s.at[days.length]));
+    trail(t); timeline(t); if (!over) mapText.textContent = describe(L, s, days, level().len - today.length); undoB.disabled = demo || over || (!today && !days.length); endB.hidden = last(); endB.disabled = demo || over || !today; endB.classList.toggle("ready", !last() && s.at[days.length] !== L.start && W.parts.plates.some((p) => p.i === s.at[days.length]));
   }
   const say = () => {
     const y = days.length, left = level().people - 1 - y; if (demo) return k.tip(`첫날의 답입니다.${touch ? "" : " Esc를 누르면 멈춥니다."}`);
